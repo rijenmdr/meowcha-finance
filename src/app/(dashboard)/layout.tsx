@@ -24,7 +24,7 @@ async function DashboardContent({ children }: { children: ReactNode }) {
 
   return (
     <LookupsProvider lookups={lookups}>
-      <div className="max-w-310 min-w-0 flex-1 px-9 pt-7 pb-15">
+      <div className="max-w-310 min-w-0 flex-1 px-9 pt-7 pb-7">
         <Header />
         <ContentFrame>{children}</ContentFrame>
         <LegalLinks />
