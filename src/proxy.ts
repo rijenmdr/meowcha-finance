@@ -13,7 +13,12 @@ function getAuthEnv() {
   return { url, anonKey };
 }
 
+// Meta's app review fetches these without a session.
+const PUBLIC_PATHS = ["/privacy", "/data-deletion"];
+
 export default async function proxy(req: NextRequest) {
+  if (PUBLIC_PATHS.includes(req.nextUrl.pathname)) return NextResponse.next();
+
   const { url, anonKey } = getAuthEnv();
   const response = NextResponse.next();
 

@@ -4,6 +4,9 @@ import type { TxnType } from "@/enums/txn-type";
 // Title and subtitle per top-level section.
 export const PAGE_TITLES: Record<string, [string, string]> = {
   "/overview": ["Overview", "Income, expenses and cash flow at a glance"],
+  "/social/inbox": ["Inbox", "Messages from every connected social account"],
+  "/social/analytics": ["Analytics", "Performance by platform"],
+  "/social/connections": ["Connections", "Social accounts linked to the dashboard"],
   "/transactions": ["Transactions", "Every recorded income and expense"],
   "/budget": ["Budget", "Targets vs. actual spend by category"],
   "/invoices": ["Invoices", "Outstanding and paid client invoices"],

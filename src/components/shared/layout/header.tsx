@@ -14,9 +14,10 @@ export function Header() {
   if (pathname.startsWith("/products/") || pathname.startsWith("/orders/")) return null;
 
   const section = "/" + pathname.split("/")[1];
+  const isSocialPage = section === "/social";
   // Requests are listed whatever the period, so their tab has no date filter.
   const isRequestsTab = pathname === "/orders" && parseOrdersTab(searchParams) === "requests";
-  const [title, subtitle] = PAGE_TITLES[section] ?? PAGE_TITLES["/overview"];
+  const [title, subtitle] = PAGE_TITLES[pathname] ?? PAGE_TITLES[section] ?? PAGE_TITLES["/overview"];
   const addAction = isRequestsTab ? REQUESTS_ADD_ACTION : (PAGE_ADD_ACTIONS[section] ?? DEFAULT_ADD_ACTION);
 
   return (
@@ -26,8 +27,8 @@ export function Header() {
         <div className="text-13 text-ink/60">{subtitle}</div>
       </div>
       <div className="flex flex-wrap items-end gap-2.5">
-        {isRequestsTab ? <div className="py-2.25 text-12 text-ink/60">Every pending request, whatever the period</div> : <DateFilterControls />}
-        <AddButton action={addAction} />
+        {isRequestsTab ? <div className="py-2.25 text-12 text-ink/60">Every pending request, whatever the period</div> : !isSocialPage && <DateFilterControls />}
+        {!isSocialPage && <AddButton action={addAction} />}
       </div>
     </div>
   );

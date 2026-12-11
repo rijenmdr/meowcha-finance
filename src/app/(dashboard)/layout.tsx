@@ -10,6 +10,9 @@ import { DialogHost } from "@/components/shared/dialogs/dialog-host";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DashboardSkeleton } from "@/components/shared/layout/dashboard-skeleton";
 import { ContentFrame } from "@/components/shared/layout/content-frame";
+import { LegalLinks } from "@/components/shared/legal-links";
+import { getSocialUnreadCount, hasSocialConnection } from "@/lib/queries/social";
+import { SocialRefresh } from "@/components/shared/social-refresh";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +27,7 @@ async function DashboardContent({ children }: { children: ReactNode }) {
       <div className="max-w-310 min-w-0 flex-1 px-9 pt-7 pb-15">
         <Header />
         <ContentFrame>{children}</ContentFrame>
+        <LegalLinks />
       </div>
       <DialogHost />
       <ConfirmDialog />
@@ -38,14 +42,16 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   if (!user) redirect("/login");
   const userEmail = user.email;
   if (!userEmail) redirect("/login");
+  const [socialUnreadCount, socialConnected] = await Promise.all([getSocialUnreadCount(), hasSocialConnection()]);
 
   return (
     // The shell is exactly one viewport tall and only <main> scrolls, so the
     // top bar and sidebar stay in place while the content moves.
     <div className="flex h-svh flex-col overflow-hidden bg-canvas font-sans text-15 text-ink">
       <TopNav userEmail={userEmail} />
+      <SocialRefresh />
       <div className="flex min-h-0 flex-1">
-        <Sidebar userEmail={userEmail} />
+        <Sidebar userEmail={userEmail} socialUnreadCount={socialUnreadCount} hasSocialConnection={socialConnected} />
         <main className="flex min-w-0 flex-1 overflow-y-auto">
           <Suspense fallback={<DashboardSkeleton />}>
             <DashboardContent>{children}</DashboardContent>

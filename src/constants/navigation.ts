@@ -1,9 +1,12 @@
 import {
   ActivityIcon,
+  BarChartIcon,
   BookIcon,
   CreditCardIcon,
   FileTextIcon,
   LayersIcon,
+  LinkIcon,
+  MessageCircleIcon,
   LayoutDashboardIcon,
   ListIcon,
   PackageIcon,
@@ -19,6 +22,8 @@ export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
+  // Hidden until a social account is connected.
+  requiresSocialConnection?: boolean;
 }
 
 // Grouped by task: the at-a-glance view, money moving day to day, what's for
@@ -39,6 +44,14 @@ export const NAV_SECTIONS: { label: string | null; items: NavItem[] }[] = [
     items: [
       { href: "/products", label: "Products", icon: BookIcon },
       { href: "/product-categories", label: "Product categories", icon: LayersIcon },
+    ],
+  },
+  {
+    label: "Social",
+    items: [
+      { href: "/social/connections", label: "Connections", icon: LinkIcon },
+      { href: "/social/inbox", label: "Inbox", icon: MessageCircleIcon, requiresSocialConnection: true },
+      { href: "/social/analytics", label: "Analytics", icon: BarChartIcon, requiresSocialConnection: true },
     ],
   },
   {

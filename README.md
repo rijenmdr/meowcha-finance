@@ -22,6 +22,31 @@ This project uses [`next/font`](https://nextjs.org/docs/app/building-your-applic
 
 To create the admin Supabase Auth user, set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`, then run `npm run seed:admin`.
 
+## Social integration
+
+The Social page connects one Facebook Page and its linked Instagram professional account through Meta Login. Run `supabase/migrations/023_social_inbox.sql` in the Supabase SQL editor before opening the dashboard.
+
+Set these server-only variables in `.env.local`:
+
+```env
+META_APP_ID=
+META_APP_SECRET=
+META_REDIRECT_URI=https://your-domain.example/api/social/meta/callback
+META_WEBHOOK_VERIFY_TOKEN=
+SOCIAL_TOKEN_ENCRYPTION_KEY=
+CRON_SECRET=
+META_GRAPH_API_VERSION=v27.0
+PRIVACY_CONTACT_EMAIL=
+```
+
+Generate `SOCIAL_TOKEN_ENCRYPTION_KEY` as a base64-encoded 32-byte random value with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. Keep Meta credentials, the encryption key, and the cron secret on the server. Do not add `NEXT_PUBLIC_` prefixes.
+
+In Meta for Developers, configure the exact OAuth redirect URI above, enable the Facebook Login and Messenger/Webhooks products, request the permissions named in `src/lib/social/meta.ts`, and configure Page message webhooks to `https://your-domain.example/api/social/meta/webhook` for `messages`, `messaging_postbacks`, and `messaging_seen`. The Instagram professional account must be linked to the selected Page. Production use requires the Meta app permissions and review status applicable to the business.
+
+The inbox imports up to 25 recent conversations per platform and up to 20 recent messages per conversation. New messages arrive through signed Meta webhooks. Replies are human-written text and are blocked outside the standard 24-hour window. Disconnecting deletes message content and conversations but keeps daily aggregate analytics.
+
+Schedule a `GET https://your-domain.example/api/social/meta/sync/inbox` request every 5 minutes with `Authorization: Bearer $CRON_SECRET` as a webhook fallback. It checks up to 10 recent conversations per platform and preserves unread state. Schedule a daily `GET https://your-domain.example/api/social/meta/sync` request with the same header to collect eligible follower, reach/view, impression, engagement, and top-post metrics. The dashboard also has a manual analytics refresh. Meta may omit metrics based on account size, permissions, or platform availability.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
