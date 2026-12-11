@@ -7,7 +7,7 @@ type SourcesPageData = Awaited<ReturnType<typeof getSourcesPage>>;
 export function SourcesContainer({ data }: { data: SourcesPageData }) {
   return (
     <div>
-      <div className="mb-4.5 grid grid-cols-3 gap-4.5">
+      <div className="mb-4.5 grid grid-cols-1 gap-4.5 sm:grid-cols-3">
         <StatCard label="Sources" value={data.sourceCountDisplay} />
         <StatCard label="Sourced expenses" value={data.sourcedExpenseDisplay} tinted />
         <StatCard label="Unsourced expenses" value={data.unsourcedExpenseDisplay} />

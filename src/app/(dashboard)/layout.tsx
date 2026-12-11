@@ -12,6 +12,7 @@ import { DashboardSkeleton } from "@/components/shared/layout/dashboard-skeleton
 import { ContentFrame } from "@/components/shared/layout/content-frame";
 import { LegalLinks } from "@/components/shared/legal-links";
 import { getSocialUnreadCount, hasSocialConnection } from "@/lib/queries/social";
+import { BottomNav } from "@/components/shared/layout/bottom-nav";
 import { SocialRefresh } from "@/components/shared/social-refresh";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ async function DashboardContent({ children }: { children: ReactNode }) {
 
   return (
     <LookupsProvider lookups={lookups}>
-      <div className="max-w-310 min-w-0 flex-1 px-9 pt-7 pb-7">
+      <div className="max-w-310 min-w-0 flex-1 px-4 pt-5 pb-5 md:px-9 md:pt-7 md:pb-7">
         <Header />
         <ContentFrame>{children}</ContentFrame>
         <LegalLinks />
@@ -47,7 +48,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   return (
     // The shell is exactly one viewport tall and only <main> scrolls, so the
     // top bar and sidebar stay in place while the content moves.
-    <div className="flex h-svh flex-col overflow-hidden bg-canvas font-sans text-15 text-ink">
+    <div className="flex h-dvh flex-col overflow-hidden bg-canvas font-sans text-15 text-ink">
       <TopNav userEmail={userEmail} />
       <SocialRefresh />
       <div className="flex min-h-0 flex-1">
@@ -58,6 +59,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
           </Suspense>
         </main>
       </div>
+      <BottomNav userEmail={userEmail} socialUnreadCount={socialUnreadCount} hasSocialConnection={socialConnected} />
     </div>
   );
 }

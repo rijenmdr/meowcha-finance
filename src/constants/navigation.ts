@@ -66,3 +66,6 @@ export const NAV_SECTIONS: { label: string | null; items: NavItem[] }[] = [
     ],
   },
 ];
+
+// The phone's bottom tab bar; every other page lives behind its "More" tab.
+export const BOTTOM_NAV_HREFS = ["/overview", "/orders", "/transactions", "/invoices"];

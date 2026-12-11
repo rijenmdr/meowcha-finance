@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { FieldGroup } from "@/components/ui/field";
 import { CornerBrackets } from "@/components/shared/corner-brackets";
+import { BottomSheetContent } from "@/components/shared/bottom-sheet-content";
+import { useIsMobile } from "@/hooks/use-is-mobile";
 
 // Radix wires aria-describedby itself when a DialogDescription renders; an
 // explicit undefined tells it there is none instead of logging a warning.
@@ -31,6 +33,7 @@ export function DialogOverlay({
   const closeDialog = useDialogStore((state) => state.close);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const isMobile = useIsMobile();
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -46,15 +49,7 @@ export function DialogOverlay({
     });
   }
 
-  return (
-    // Escape and outside clicks close the dialog, except while a save is in flight.
-    <Dialog open onOpenChange={(open) => !open && !pending && closeDialog()}>
-      <DialogContent
-        showCloseButton={false}
-        {...(description ? {} : noDescription)}
-        className={cn("max-h-[calc(100%-2.5rem)] overflow-y-auto", className)}
-      >
-        <CornerBrackets />
+  const form = (
         <form onSubmit={handleSubmit} aria-busy={pending} className="min-w-0">
           <fieldset disabled={pending} className="flex min-w-0 flex-col gap-3.5">
             <DialogTitle>{title}</DialogTitle>
@@ -81,7 +76,21 @@ export function DialogOverlay({
             </DialogFooter>
           </fieldset>
         </form>
-      </DialogContent>
+  );
+
+  return (
+    // Escape, outside clicks and a drag-down all close it, except while a save is in flight.
+    <Dialog open onOpenChange={(open) => !open && !pending && closeDialog()}>
+      {isMobile ? (
+        <BottomSheetContent onDismiss={() => !pending && closeDialog()} {...(description ? {} : noDescription)}>
+          {form}
+        </BottomSheetContent>
+      ) : (
+        <DialogContent showCloseButton={false} {...(description ? {} : noDescription)} className={cn("max-h-[calc(100%-2.5rem)] overflow-y-auto", className)}>
+          <CornerBrackets />
+          {form}
+        </DialogContent>
+      )}
     </Dialog>
   );
 }

@@ -7,7 +7,7 @@ type ProductsPageData = Awaited<ReturnType<typeof getProductsPage>>;
 export function ProductsContainer({ data }: { data: ProductsPageData }) {
   return (
     <div>
-      <div className="mb-4.5 grid grid-cols-4 gap-4.5">
+      <div className="mb-4.5 grid grid-cols-2 gap-4.5 lg:grid-cols-4">
         <StatCard label="Products" value={data.productCountDisplay} />
         <StatCard label="Units in stock" value={data.unitsInStockDisplay} />
         <StatCard label="Stock value" value={data.stockValueDisplay} tinted />

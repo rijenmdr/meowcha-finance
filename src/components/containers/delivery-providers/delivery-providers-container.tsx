@@ -7,7 +7,7 @@ type DeliveryProvidersPageData = Awaited<ReturnType<typeof getDeliveryProvidersP
 export function DeliveryProvidersContainer({ data }: { data: DeliveryProvidersPageData }) {
   return (
     <div>
-      <div className="mb-4.5 grid grid-cols-3 gap-4.5">
+      <div className="mb-4.5 grid grid-cols-1 gap-4.5 sm:grid-cols-3">
         <StatCard label="Providers" value={data.deliveryProviderCountDisplay} />
         <StatCard label="Delivery charges" value={data.providerDeliveryChargesDisplay} tinted />
         <StatCard label="Orders without provider" value={data.ordersWithoutProviderDisplay} />

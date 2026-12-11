@@ -24,7 +24,7 @@ export function Sidebar({ userEmail, socialUnreadCount, hasSocialConnection }: {
   }
 
   return (
-    <div className="flex w-59 flex-none flex-col overflow-y-auto border-r border-line bg-surface py-5">
+    <div className="hidden w-59 flex-none flex-col md:flex overflow-y-auto border-r border-line bg-surface py-5">
       <div className="mb-3.5 flex items-center gap-2.5 border-b border-line px-5 pb-5">
         <Logo className="size-9" />
         <div>

@@ -7,7 +7,7 @@ type CustomersPageData = Awaited<ReturnType<typeof getCustomersPage>>;
 export function CustomersContainer({ data }: { data: CustomersPageData }) {
   return (
     <div>
-      <div className="mb-4.5 grid grid-cols-4 gap-4.5">
+      <div className="mb-4.5 grid grid-cols-2 gap-4.5 lg:grid-cols-4">
         <StatCard label="Customers" value={data.customerCountDisplay} />
         <StatCard label="Linked income" value={data.customerIncomeDisplay} tinted />
         <StatCard label="Unlinked income" value={data.unlinkedIncomeDisplay} />

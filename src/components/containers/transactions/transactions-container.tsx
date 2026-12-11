@@ -7,7 +7,7 @@ type TransactionsPageData = Awaited<ReturnType<typeof getTransactionsPage>>;
 export function TransactionsContainer({ data }: { data: TransactionsPageData }) {
   return (
     <div>
-      <div className="mb-4.5 grid grid-cols-3 gap-4.5">
+      <div className="mb-4.5 grid grid-cols-1 gap-4.5 sm:grid-cols-3">
         <StatCard label="Income" value={data.incomeDisplay} tinted />
         <StatCard label="Expense" value={data.expenseDisplay} />
         <StatCard label="Cash flow" value={data.cashFlowDisplay} />

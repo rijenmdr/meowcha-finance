@@ -1,5 +1,6 @@
 import { flexRender, type Table as TanStackTable } from "@tanstack/react-table";
 import { cn } from "@/lib/utils/cn";
+import { DataCardList } from "@/components/shared/data-card-list";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 // columnClasses apply to a column's header and cells (alignment, width);
@@ -16,6 +17,11 @@ export function DataTable<TData>({
   cellClassName?: string;
 }) {
   return (
+    <>
+      <div className="md:hidden">
+        <DataCardList table={table} />
+      </div>
+      <div className="hidden md:block">
     <Table>
       <TableHeader>
         {table.getHeaderGroups().map((headerGroup) => (
@@ -41,5 +47,7 @@ export function DataTable<TData>({
         ))}
       </TableBody>
     </Table>
+      </div>
+    </>
   );
 }

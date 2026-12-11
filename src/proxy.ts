@@ -54,5 +54,6 @@ export default async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"],
+  // The manifest, service worker and icons are fetched without cookies, so they must skip the login gate.
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|icons/|icon.svg|apple-icon.png).*)"],
 };

@@ -7,7 +7,7 @@ type OrdersPageData = Awaited<ReturnType<typeof getOrdersPage>>;
 
 function RequestStats({ data }: { data: OrdersPageData }) {
   return (
-    <div className="mb-4.5 grid grid-cols-3 gap-4.5">
+    <div className="mb-4.5 grid grid-cols-1 gap-4.5 sm:grid-cols-3">
       <StatCard label="Pending requests" value={data.pendingRequestCountDisplay} />
       <StatCard label="Request value" value={data.requestValueDisplay} tinted />
       <StatCard label="Advances collected" value={data.advanceTotalDisplay} />
@@ -17,7 +17,7 @@ function RequestStats({ data }: { data: OrdersPageData }) {
 
 function OrderStats({ data }: { data: OrdersPageData }) {
   return (
-    <div className="mb-4.5 grid grid-cols-4 gap-4.5">
+    <div className="mb-4.5 grid grid-cols-2 gap-4.5 lg:grid-cols-4">
       <StatCard label="Orders" value={data.orderCountDisplay} />
       <StatCard label="Order value" value={data.orderRevenueDisplay} tinted />
       <StatCard label="Balance due" value={data.orderBalanceDueDisplay} />
