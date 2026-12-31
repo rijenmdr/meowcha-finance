@@ -47,6 +47,26 @@ The inbox imports up to 25 recent conversations per platform and up to 20 recent
 
 Schedule a `GET https://your-domain.example/api/social/meta/sync/inbox` request every 5 minutes with `Authorization: Bearer $CRON_SECRET` as a webhook fallback. It checks up to 10 recent conversations per platform and preserves unread state. Schedule a daily `GET https://your-domain.example/api/social/meta/sync` request with the same header to collect eligible follower, reach/view, impression, engagement, and top-post metrics. The dashboard also has a manual analytics refresh. Meta may omit metrics based on account size, permissions, or platform availability.
 
+## Pathao courier
+
+Orders whose delivery provider is Pathao are booked automatically when they become `ready_for_delivery`. Run `supabase/migrations/026_pathao_booking.sql`, `supabase/migrations/027_product_default_weight.sql`, `supabase/migrations/028_order_recipient_area.sql`, `supabase/migrations/029_product_weight_backfill.sql`, `supabase/migrations/030_order_item_weight.sql` and `supabase/migrations/031_pathao_webhook.sql` in the Supabase SQL editor before using the integration.
+
+Set these server-only variables in `.env.local`:
+
+```env
+PATHAO_API_URL=https://courier-api-sandbox.pathao.com
+PATHAO_STORE_ID=
+PATHAO_REFRESH_TOKEN=
+PATHAO_DEFAULT_ITEM_WEIGHT=0.5
+PATHAO_WEBHOOK_SECRET=
+```
+
+`PATHAO_API_URL` is the sandbox host for testing; switch it to the production host when live. `PATHAO_REFRESH_TOKEN` is the single-use refresh token issued when you create or regenerate the API key in the Pathao merchant panel. It only seeds the token chain: each refresh rotates the refresh token, and the latest access and refresh tokens are stored encrypted in `pathao_tokens` using `SOCIAL_TOKEN_ENCRYPTION_KEY` (see the Social integration section). Updating `PATHAO_REFRESH_TOKEN` in the environment starts a new chain. `PATHAO_DEFAULT_ITEM_WEIGHT` is the per-unit fallback for custom order lines.
+
+Set the Pathao webhook URL to `https://your-domain.example/api/pathao/webhook` and set `PATHAO_WEBHOOK_SECRET` to the secret configured for that webhook. Pathao sends the secret in `X-PATHAO-Signature`, and the endpoint replies with the merchant integration secret header Pathao expects. Delivery events update the order's Pathao delivery status and progress orders to `out_for_delivery` and `delivered`; delivered and partial-delivery events record `collected_amount` as one idempotent COD income payment linked to the order (capped at the balance due, using the `Order Sales` category and a `Pathao` income channel when one exists). `order.paid` stores the Pathao invoice id and paid time without adding revenue.
+
+An order with the Pathao delivery provider and no consignment ID can be linked to an existing Pathao parcel from the Orders table or the order editor with its consignment ID; this only records the link, without creating a new parcel, and later webhook events update it normally.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

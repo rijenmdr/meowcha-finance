@@ -9,7 +9,7 @@ import { plural } from "@/lib/utils/plural";
 export async function getDeliveryProviders(): Promise<DeliveryProvider[]> {
   const { data, error } = await getSupabase()
     .from("delivery_providers")
-    .select("id, name")
+    .select("id, name, kind")
     .order("name", { ascending: true });
   if (error) throw new Error(error.message);
   return data ?? [];

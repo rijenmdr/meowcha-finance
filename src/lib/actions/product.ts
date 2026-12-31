@@ -27,7 +27,13 @@ export async function saveProductAction(input: Product): Promise<string | null> 
   const product = parseProduct(input);
   // An RPC so the product and its variants save atomically.
   const { error } = await getSupabase().rpc("save_product", {
-    p_product: { id: product.id, name: product.name, category_id: product.categoryId, option_names: product.optionNames },
+    p_product: {
+      id: product.id,
+      name: product.name,
+      category_id: product.categoryId,
+      option_names: product.optionNames,
+      weight_kg: product.weightKg,
+    },
     p_variants: product.variants.map((v) => ({ id: v.id, options: v.options, quantity: v.quantity, price: v.price })),
   });
   if (error?.code === "23505" && error.message.includes("products_name_key")) {

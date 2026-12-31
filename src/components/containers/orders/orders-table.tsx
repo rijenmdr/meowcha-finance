@@ -14,6 +14,7 @@ import { useNavigationStore } from "@/stores/use-navigation-store";
 import type { OrdersTab } from "@/enums/orders-tab";
 import type { TableQuery } from "@/lib/helpers/table-params";
 import type { OrderRow, PaymentTarget } from "@/models/order";
+import type { PathaoLinkTarget } from "@/models/pathao";
 import { buildOrderColumns } from "./order-columns";
 import { OrdersFilters, type OrderFiltersState } from "./orders-filters";
 
@@ -35,7 +36,7 @@ export function OrdersTable({
   const { setSearch } = useUrlSearch();
   const isNavigating = useNavigationStore((state) => state.pendingCount > 0);
   const openDialog = useDialogStore((state) => state.open);
-  const { visibleRows, cancelOrder, deleteOrder, mergeRequest, advanceOrderStatus } = useOrderRows(rows);
+  const { visibleRows, cancelOrder, deleteOrder, mergeRequest, advanceOrderStatus, bookPathao } = useOrderRows(rows);
 
   // The editor page picks request, order or read-only mode from the order's status.
   const openEditOrder = useCallback((id: string) => router.push(withDateFilter(`/orders/${id}`)), [router]);
@@ -44,10 +45,36 @@ export function OrdersTable({
     (target: PaymentTarget) => openDialog("payment", { editId: target.orderId, paymentTarget: target }),
     [openDialog],
   );
+  const openLinkPathao = useCallback(
+    (target: PathaoLinkTarget) => openDialog("pathaoLink", { editId: target.orderId, pathaoLinkTarget: target }),
+    [openDialog],
+  );
 
   const columns = useMemo(
-    () => buildOrderColumns(tab, { openEditOrder, openConvertRequest, openRecordPayment, advanceOrderStatus, cancelOrder, deleteOrder, mergeRequest }),
-    [tab, advanceOrderStatus, cancelOrder, deleteOrder, mergeRequest, openConvertRequest, openEditOrder, openRecordPayment],
+    () =>
+      buildOrderColumns(tab, {
+        openEditOrder,
+        openConvertRequest,
+        openRecordPayment,
+        advanceOrderStatus,
+        cancelOrder,
+        deleteOrder,
+        mergeRequest,
+        bookPathao,
+        openLinkPathao,
+      }),
+    [
+      tab,
+      advanceOrderStatus,
+      bookPathao,
+      cancelOrder,
+      deleteOrder,
+      mergeRequest,
+      openConvertRequest,
+      openEditOrder,
+      openLinkPathao,
+      openRecordPayment,
+    ],
   );
   const table = useServerDataTable({ data: visibleRows, columns, rowCount: total, query });
 

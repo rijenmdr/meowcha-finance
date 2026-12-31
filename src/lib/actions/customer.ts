@@ -17,6 +17,14 @@ export async function searchCustomersAction(search: string, page: number): Promi
   return searchCustomers(input.search, input.page);
 }
 
+// Prefills an order's recipient when its customer is picked.
+export async function getCustomerContactAction(id: string): Promise<{ name: string; phone: string } | null> {
+  await requireSession();
+  const { data, error } = await getSupabase().from("customers").select("name, phone").eq("id", parseId(id)).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data && { name: data.name, phone: data.phone ?? "" };
+}
+
 export async function saveCustomerAction(input: Customer): Promise<void> {
   await requireSession();
   const customer = parseCustomer(input);

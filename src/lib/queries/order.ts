@@ -1,11 +1,16 @@
 import "server-only";
 import { PAYMENT_STATUS_CLASSES, PAYMENT_STATUS_LABELS } from "@/constants/payment-status";
+import { DEFAULT_PRODUCT_WEIGHT_KG } from "@/constants/product";
 import { ORDER_SORTS, REQUEST_SORTS } from "@/constants/table-sorts";
+import type { DeliveryProviderKind } from "@/enums/delivery-provider-kind";
 import type { OrderStatus } from "@/enums/order-status";
+import type { PathaoDeliveryStatus } from "@/enums/pathao-delivery-status";
+import type { PathaoStatus } from "@/enums/pathao-status";
 import type { PaymentStatus } from "@/enums/payment-status";
 import type { Order, ParentOrder, ParentOrderPage } from "@/models/order";
 import { dateRange } from "@/lib/helpers/date-filter";
 import { orderStatusCells } from "@/lib/helpers/order-status-cells";
+import { pathaoState } from "@/lib/helpers/pathao-state";
 import { parseOrdersTab, parseTableQuery } from "@/lib/helpers/table-params";
 import { pagedRpc, rpc } from "@/lib/supabase/rpc";
 import { toVariantOption } from "./product";
@@ -98,6 +103,7 @@ interface OrderItemRow {
   item_details: string;
   quantity: number;
   sub_total: number;
+  weight_kg: number | null;
   stock_tracked: boolean;
   from_request_number: string | null;
   product_variants: { options: Record<string, string>; price: number; quantity: number; products: { name: string; option_names: string[] } } | null;
@@ -110,7 +116,7 @@ export async function getOrder(id: string): Promise<Order | null> {
     db
       .from("orders")
       .select(
-        "id, order_number, customer_id, order_date, order_status, sub_total, delivery_charge, delivery_location, delivery_provider_id, payment_method_id, total_price, amount_paid, payment_status, requested_date, note, parent_order_id, customers (name), order_items (id, variant_id, item_name, item_details, quantity, sub_total, stock_tracked, from_request_number, product_variants (options, price, quantity, products (name, option_names)))",
+        "id, order_number, customer_id, order_date, order_status, sub_total, delivery_charge, delivery_location, delivery_provider_id, payment_method_id, total_price, amount_paid, payment_status, requested_date, note, parent_order_id, recipient_name, recipient_phone, recipient_city_id, recipient_city_name, recipient_zone_id, recipient_zone_name, recipient_area_id, recipient_area_name, pathao_status, pathao_error, pathao_consignment_id, pathao_delivery_fee, pathao_attempted_at, pathao_delivery_status, pathao_status_updated_at, pathao_invoice_id, pathao_paid_at, pathao_collected_amount, customers (name, phone), delivery_providers (kind), order_items (id, variant_id, item_name, item_details, quantity, sub_total, weight_kg, stock_tracked, from_request_number, product_variants (options, price, quantity, products (name, option_names)))",
       )
       .eq("id", id)
       .maybeSingle(),
@@ -128,11 +134,39 @@ export async function getOrder(id: string): Promise<Order | null> {
   if (!row) return null;
   const items = (row.order_items ?? []) as unknown as OrderItemRow[];
   const linked: AdvanceHolderRow[] = pending ?? [];
+  const customer = row.customers as unknown as { name: string; phone: string | null } | null;
+  const providerKind = (row.delivery_providers as unknown as { kind: DeliveryProviderKind } | null)?.kind ?? null;
   return {
     id: row.id,
     orderNumber: row.order_number,
     customerId: row.customer_id,
-    customerName: (row.customers as unknown as { name: string } | null)?.name ?? "",
+    customerName: customer?.name ?? "",
+    recipient: {
+      name: row.recipient_name ?? customer?.name ?? "",
+      phone: row.recipient_phone ?? customer?.phone ?? "",
+      cityId: row.recipient_city_id,
+      cityName: row.recipient_city_name,
+      zoneId: row.recipient_zone_id,
+      zoneName: row.recipient_zone_name,
+      areaId: row.recipient_area_id,
+      areaName: row.recipient_area_name,
+    },
+    pathao: {
+      ...pathaoState({
+        orderStatus: row.order_status,
+        providerKind,
+        status: row.pathao_status,
+        consignmentId: row.pathao_consignment_id,
+        error: row.pathao_error,
+        attemptedAt: row.pathao_attempted_at,
+        deliveryStatus: row.pathao_delivery_status,
+        statusUpdatedAt: row.pathao_status_updated_at,
+        invoiceId: row.pathao_invoice_id,
+        paidAt: row.pathao_paid_at,
+        collectedAmount: row.pathao_collected_amount,
+      }),
+      deliveryFee: row.pathao_delivery_fee,
+    },
     orderDate: row.order_date,
     status: row.order_status,
     items: items.map((item) => ({
@@ -143,6 +177,7 @@ export async function getOrder(id: string): Promise<Order | null> {
       itemDetails: item.item_details,
       quantity: item.quantity,
       subTotal: item.sub_total,
+      weightKg: item.variant_id === null ? (item.weight_kg ?? DEFAULT_PRODUCT_WEIGHT_KG) : null,
       stockTracked: item.stock_tracked,
       fromRequestNumber: item.from_request_number,
       variant: item.product_variants
@@ -209,6 +244,16 @@ interface OrderList {
     customer_name: string;
     delivery_provider_name: string | null;
     payment_method_name: string | null;
+    delivery_provider_kind: DeliveryProviderKind | null;
+    pathao_status: PathaoStatus | null;
+    pathao_error: string | null;
+    pathao_consignment_id: string | null;
+    pathao_attempted_at: string | null;
+    pathao_delivery_status: PathaoDeliveryStatus | null;
+    pathao_status_updated_at: string | null;
+    pathao_invoice_id: string | null;
+    pathao_paid_at: string | null;
+    pathao_collected_amount: number | null;
     parent_order_number: string | null;
     items: { quantity: number; from_request_number: string | null; item_name: string; item_details: string }[];
     pending_request_numbers: string[];
@@ -304,6 +349,19 @@ export async function getOrdersPage(params: URLSearchParams) {
         // A request holds only its advance (edited in the editor), and a cancelled order takes no payments.
         canRecordPayment: !isRequest && !isCancelled && o.payment_status !== "paid",
         paymentCount: o.payment_count,
+        pathao: pathaoState({
+          orderStatus: o.order_status,
+          providerKind: o.delivery_provider_kind,
+          status: o.pathao_status,
+          consignmentId: o.pathao_consignment_id,
+          error: o.pathao_error,
+          attemptedAt: o.pathao_attempted_at,
+          deliveryStatus: o.pathao_delivery_status,
+          statusUpdatedAt: o.pathao_status_updated_at,
+          invoiceId: o.pathao_invoice_id,
+          paidAt: o.pathao_paid_at,
+          collectedAmount: o.pathao_collected_amount,
+        }),
         trackedUnits: o.tracked_units,
         advanceAmount: o.advance_amount,
         advanceDisplay: o.advance_amount !== null ? fmtMoney(o.advance_amount) : "—",

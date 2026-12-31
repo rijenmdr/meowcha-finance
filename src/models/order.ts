@@ -1,5 +1,6 @@
 import type { OrderStatus } from "@/enums/order-status";
 import type { PaymentStatus } from "@/enums/payment-status";
+import type { PathaoState, Recipient } from "./pathao";
 import type { VariantOption } from "./product";
 
 export interface OrderItem {
@@ -10,6 +11,7 @@ export interface OrderItem {
   itemDetails: string;
   quantity: number;
   subTotal: number; // fixed at order time, not recomputed from the product's price
+  weightKg: number | null; // unit shipping weight on custom lines; catalog lines use the product's
 }
 
 // An item as the order editor loads it. Lines merged in from a linked request
@@ -81,13 +83,15 @@ export interface Order {
   pendingRequestNumbers: string[]; // this order's open linked requests
   // Their totals and advance shares: the advance field covers them too.
   linkedRequests: { total: number; advance: number };
+  recipient: Recipient; // prefilled from the customer until saved
+  pathao: PathaoState & { deliveryFee: number | null };
 }
 
 // What the order editor sends to be saved: the DB assigns the number, and the
 // advance travels separately. parentOrderId links a new request to its order.
 export type OrderDraft = Omit<
   Order,
-  "orderNumber" | "customerName" | "stockTracked" | "advance" | "items" | "parentOrder" | "pendingRequestNumbers" | "linkedRequests"
+  "orderNumber" | "customerName" | "stockTracked" | "advance" | "items" | "parentOrder" | "pendingRequestNumbers" | "linkedRequests" | "pathao"
 > & {
   items: OrderItem[];
   parentOrderId: string | null;
@@ -112,6 +116,7 @@ export interface OrderSubmitValues {
   paymentMethodId: string | null;
   requestedDate: string | null; // only read when a request is first saved
   note: string | null;
+  recipient: Recipient;
   parentOrderId: string | null; // links a new request to a processing order
   toMake: OrderItem[]; // what stock can't cover, saved as a linked request
   // The whole advance: save_order fills the order first and gives the rest to
@@ -129,6 +134,7 @@ export interface CancellableRow {
   advanceAmount: number | null;
   trackedUnits: number;
   pendingRequestNumbers: string[]; // cancelled along with the order
+  pathao: Pick<PathaoState, "consignmentId">;
 }
 
 // The order the Record payment dialog adds to. categoryId / channelId come from
@@ -184,4 +190,5 @@ export interface OrderRow {
   advanceAmount: number | null;
   advanceDisplay: string;
   paymentTarget: PaymentTarget;
+  pathao: PathaoState;
 }

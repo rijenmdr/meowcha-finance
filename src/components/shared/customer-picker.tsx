@@ -14,21 +14,28 @@ export function CustomerPicker({
   initial,
   required,
   disabled,
+  onPick,
 }: {
   id?: string;
   name: string;
   initial?: NamedRef | null;
   required?: boolean;
   disabled?: boolean;
+  onPick?: (customerId: string) => void;
 }) {
   const [value, setValue] = useState<CustomerOption | null>(initial ? { ...initial, company: "" } : null);
+
+  function change(customer: CustomerOption | null) {
+    setValue(customer);
+    if (customer) onPick?.(customer.id);
+  }
 
   return (
     <SearchCombobox
       id={id}
       name={name}
       value={value}
-      onChange={setValue}
+      onChange={change}
       search={searchCustomersAction}
       getKey={(customer) => customer.id}
       renderValue={(customer) => customer.name}

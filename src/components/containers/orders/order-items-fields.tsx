@@ -4,7 +4,9 @@ import { XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FieldDescription } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { ProductVariantPicker } from "@/components/shared/product-variant-picker";
+import { PRODUCT_WEIGHTS_KG } from "@/constants/product";
 import { cn } from "@/lib/utils/cn";
 import type { ItemDraft, OrderItemsState } from "@/hooks/use-order-items";
 import { OrderToMake } from "./order-to-make";
@@ -59,6 +61,24 @@ export function OrderItemsFields({
                 onChange={(event) => updateItem(item.id, { itemDetails: event.target.value })}
                 disabled={!!item.fromRequestNumber}
               />
+              <div className="flex items-center gap-1.5">
+                <NativeSelect
+                  aria-label="Unit weight"
+                  size="sm"
+                  value={item.weightKg}
+                  onChange={(event) => updateItem(item.id, { weightKg: event.target.value })}
+                  disabled={!!item.fromRequestNumber}
+                  required
+                  className="w-24"
+                >
+                  {PRODUCT_WEIGHTS_KG.map((weight) => (
+                    <NativeSelectOption key={weight} value={String(weight)}>
+                      {weight} kg
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <span className="text-11 text-ink/60">per unit</span>
+              </div>
             </>
           ) : (
             <ProductVariantPicker

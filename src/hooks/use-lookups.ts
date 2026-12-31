@@ -47,7 +47,7 @@ export function useLookups() {
       txnChannelOptions: channelOptions(txnFormType),
       incomeChannelOptions: channelOptions("income"),
       sourceOptions: l.sources.map((x) => ({ id: x.id, name: x.name })),
-      deliveryProviderOptions: l.deliveryProviders.map((x) => ({ id: x.id, name: x.name })),
+      deliveryProviderOptions: l.deliveryProviders.map((x) => ({ id: x.id, name: x.name, kind: x.kind })),
       paymentMethodOptions: l.paymentMethods.map((x) => ({ id: x.id, name: x.name })),
       productCategoryOptions: l.productCategories.map((x) => ({ id: x.id, name: x.name })),
       productOptionNameOptions: l.productOptionNames,

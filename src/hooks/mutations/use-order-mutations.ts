@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { toast } from "sonner";
 import { NEXT_ORDER_STATUS } from "@/constants/order-status";
 import {
   cancelOrderAction,
@@ -8,6 +9,7 @@ import {
   saveOrderAction,
   setOrderStatusAction,
 } from "@/lib/actions/order";
+import { linkPathaoConsignmentAction, retryPathaoBookingAction } from "@/lib/actions/pathao";
 import { orderStatusCells } from "@/lib/helpers/order-status-cells";
 import { orderTotals } from "@/lib/helpers/order-totals";
 import { fmtMoney, roundMoney } from "@/lib/utils/format-money";
@@ -24,7 +26,63 @@ import type {
   OrderSubmitValues,
   PaymentSubmitValues,
 } from "@/models/order";
+import type { PathaoBookingResult, PathaoState } from "@/models/pathao";
 import { useOptimisticRows, type OptimisticOp } from "../use-optimistic-rows";
+
+// The only toasts in the app: booking happens on Pathao's side, after the save.
+function notifyPathaoBooking(result: PathaoBookingResult | null) {
+  if (!result) return;
+  if (result.outcome === "created") {
+    toast.success(`Booked with Pathao: ${result.consignmentId}`, { description: result.orderNumber });
+    return;
+  }
+  const title = result.outcome === "failed" ? "Pathao failed" : "Pathao booking unconfirmed";
+  toast.error([title, result.orderNumber].filter(Boolean).join(" · "), { description: result.message, duration: 10_000 });
+}
+
+interface BookableOrder {
+  id: string;
+  orderNumber: string;
+  pathao: PathaoState;
+}
+
+// An unanswered booking may already exist at Pathao, so retrying it needs a yes.
+async function confirmPathaoRetry(order: BookableOrder) {
+  if (!order.pathao.unconfirmed) return true;
+  return confirm({
+    title: `Book ${order.orderNumber} again?`,
+    description: "Pathao never confirmed the last attempt. Check the Pathao panel first, or you may create a second parcel.",
+    confirmLabel: "Book again",
+  });
+}
+
+async function retryPathaoBooking(orderId: string) {
+  try {
+    notifyPathaoBooking(await retryPathaoBookingAction(orderId));
+  } catch (err) {
+    console.error("Failed to retry the Pathao booking", err);
+    toast.error("Couldn't retry the Pathao booking.");
+  }
+}
+
+export function useBookPathao() {
+  return async function bookPathao(order: BookableOrder) {
+    if (await confirmPathaoRetry(order)) await retryPathaoBooking(order.id);
+  };
+}
+
+async function submitPathaoLink(consignmentId: string) {
+  const { pathaoLinkTarget: target, close } = useDialogStore.getState();
+  if (!target) return;
+  const result = await linkPathaoConsignmentAction(target.orderId, consignmentId);
+  if (!result.ok) return result.error;
+  close();
+  return undefined;
+}
+
+export function useSubmitPathaoLink() {
+  return submitPathaoLink;
+}
 
 // The order editor has already split each line at what stock covers, so the
 // order's own items fit. values.toMake is the rest, saved as a linked request.
@@ -59,6 +117,7 @@ async function submitOrder(values: OrderSubmitValues, existing: Order | null): P
     paymentMethodId: values.paymentMethodId,
     requestedDate: values.requestedDate,
     note: values.note,
+    recipient: values.recipient,
     parentOrderId: values.parentOrderId,
     amountPaid,
     ...orderTotals(values.items, deliveryCharge, amountPaid),
@@ -69,7 +128,7 @@ async function submitOrder(values: OrderSubmitValues, existing: Order | null): P
   // toMake rows keep their source row's id, so each gets a fresh one.
   const linkedRequest: LinkedRequestDraft | null =
     values.toMake.length > 0 ? { id: newId(), items: values.toMake.map((item) => ({ ...item, id: newId() })) } : null;
-  await saveOrderAction(draft, advance, linkedRequest);
+  notifyPathaoBooking(await saveOrderAction(draft, advance, linkedRequest));
   return null;
 }
 
@@ -106,7 +165,7 @@ export function useOrderRows<T extends { id: string }>(rows: T[]) {
       const kind = row.isRequest ? "request" : "order";
       const confirmed = await confirm({
         title: `Cancel ${kind} ${row.orderNumber}?`,
-        description: [paidNote, stockNote, linkedNote, "This can't be undone."].filter(Boolean).join(" "),
+        description: [paidNote, stockNote, linkedNote, pathaoNote(row.pathao), "This can't be undone."].filter(Boolean).join(" "),
         confirmLabel: `Cancel ${kind}`,
         cancelLabel: `Keep ${kind}`,
         destructive: true,
@@ -122,10 +181,17 @@ export function useOrderRows<T extends { id: string }>(rows: T[]) {
   );
 
   const deleteOrder = useCallback(
-    async (row: { id: string; orderNumber: string; paymentCount: number; pendingRequestNumbers: string[] }) => {
+    async (row: {
+      id: string;
+      orderNumber: string;
+      paymentCount: number;
+      pendingRequestNumbers: string[];
+      pathao: Pick<PathaoState, "consignmentId">;
+    }) => {
       const paymentNote =
         row.paymentCount > 0 ? `Its ${row.paymentCount} payment${row.paymentCount === 1 ? "" : "s"} stay in Transactions, unlinked.` : null;
-      const note = [paymentNote, linkedRequestsNote(row.pendingRequestNumbers, "deleted")].filter(Boolean).join(" ") || undefined;
+      const note =
+        [paymentNote, linkedRequestsNote(row.pendingRequestNumbers, "deleted"), pathaoNote(row.pathao)].filter(Boolean).join(" ") || undefined;
       if (!(await confirm({ title: `Delete order ${row.orderNumber}?`, description: note, confirmLabel: "Delete", destructive: true }))) return;
       runOptimistic({ kind: "hide", id: row.id }, () => deleteOrderAction(row.id), "Failed to delete order");
     },
@@ -159,14 +225,27 @@ export function useOrderRows<T extends { id: string }>(rows: T[]) {
       if (!next) return;
       runOptimistic(
         { kind: "patch", id: row.id, patch: orderStatusCells(next.status) },
-        () => setOrderStatusAction(row.id, next.status),
+        async () => notifyPathaoBooking(await setOrderStatusAction(row.id, next.status)),
         "Failed to update order status",
       );
     },
     [runOptimistic],
   );
 
-  return { visibleRows, cancelOrder, deleteOrder, mergeRequest, advanceOrderStatus };
+  const bookPathao = useCallback(
+    async (row: BookableOrder) => {
+      if (!(await confirmPathaoRetry(row))) return;
+      const booking: PathaoState = { ...row.pathao, canBook: false, unconfirmed: true, failed: false, error: null };
+      runOptimistic({ kind: "patch", id: row.id, patch: { pathao: booking } }, () => retryPathaoBooking(row.id), "Failed to book with Pathao");
+    },
+    [runOptimistic],
+  );
+
+  return { visibleRows, cancelOrder, deleteOrder, mergeRequest, advanceOrderStatus, bookPathao };
+}
+
+function pathaoNote({ consignmentId }: Pick<PathaoState, "consignmentId">): string | null {
+  return consignmentId ? `Pathao parcel ${consignmentId} isn't cancelled; do that in the Pathao panel.` : null;
 }
 
 function linkedRequestsNote(numbers: string[], outcome: "cancelled" | "deleted"): string | null {

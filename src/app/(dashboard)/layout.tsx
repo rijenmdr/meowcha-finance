@@ -14,6 +14,7 @@ import { LegalLinks } from "@/components/shared/legal-links";
 import { getSocialUnreadCount, hasSocialConnection } from "@/lib/queries/social";
 import { BottomNav } from "@/components/shared/layout/bottom-nav";
 import { SocialRefresh } from "@/components/shared/social-refresh";
+import { Toaster } from "@/components/ui/sonner";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,8 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         </main>
       </div>
       <BottomNav userEmail={userEmail} socialUnreadCount={socialUnreadCount} hasSocialConnection={socialConnected} />
+      {/* Used only for Pathao booking results; everything else uses ConfirmDialog. */}
+      <Toaster position="top-right" closeButton />
     </div>
   );
 }

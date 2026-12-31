@@ -21,7 +21,7 @@ export function OrderEditorHeader({
   const showStatus = order !== null && (isRequest || readOnly);
 
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <div className="flex items-center gap-2.5">
           <div className="font-condensed text-28 font-semibold">{ORDER_EDITOR_TITLES[mode](order?.orderNumber ?? "")}</div>

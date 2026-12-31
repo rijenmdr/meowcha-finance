@@ -14,6 +14,7 @@ export function useSubmitProduct() {
       name: values.name,
       categoryId: values.categoryId,
       optionNames: values.optionNames,
+      weightKg: values.weightKg,
       variants: values.variants.map((v) => ({
         id: v.id,
         options: v.options,

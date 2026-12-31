@@ -9,6 +9,8 @@ import { todayISO } from "@/lib/utils/date-math";
 import { parseAmount } from "@/lib/utils/parse-amount";
 import type { OrderPayment } from "@/models/order";
 
+const gridClass = "grid grid-cols-1 gap-3 sm:grid-cols-2";
+
 // The one payment the editor creates and edits. Later payments go through the Orders table.
 export function OrderAdvanceFields({
   advance,
@@ -31,15 +33,15 @@ export function OrderAdvanceFields({
     : "The payment taken with the order, saved as an income transaction on its date. Anything over the order's total goes to its linked requests.";
 
   return (
-    <div className="flex flex-col gap-3 border-t border-line-soft pt-3.5">
+    <div className="flex flex-col gap-3 border-t border-line-soft pt-4">
       <div>
-        <div className="font-condensed text-17 font-semibold">Advance payment</div>
-        <div className="text-12 text-ink/60">
+        <h3 className="font-condensed text-15 font-semibold">Advance payment</h3>
+        <p className="text-12 leading-normal text-ink/60">
           {description}
           {advance && " To remove it, delete it on the Transactions page."}
-        </div>
+        </p>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className={gridClass}>
         <Field>
           <FieldLabel htmlFor={`${fieldId}-advance`}>Amount (Rs)</FieldLabel>
           <Input
@@ -58,7 +60,7 @@ export function OrderAdvanceFields({
           <Input id={`${fieldId}-advance-date`} type="date" name="advanceDate" defaultValue={advance?.date ?? todayISO()} required={hasAmount} />
         </Field>
       </div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className={gridClass}>
         <Field>
           <FieldLabel htmlFor={`${fieldId}-advance-category`}>Income category</FieldLabel>
           <NativeSelect

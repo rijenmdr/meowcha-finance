@@ -34,4 +34,4 @@ export const NEXT_ORDER_STATUS: Record<OrderStatus, { status: OrderStatus; label
 
 // Statuses an order can be cancelled from. cancel_order and guard_order_status
 // in schema.sql use the same list.
-export const CANCELLABLE_STATUSES: readonly OrderStatus[] = ["requested", "processing", "ready_for_delivery"];
+export const CANCELLABLE_STATUSES: readonly OrderStatus[] = ["requested", "processing", "ready_for_delivery", "out_for_delivery"];

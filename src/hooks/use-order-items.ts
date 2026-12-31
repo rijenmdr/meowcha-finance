@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DEFAULT_PRODUCT_WEIGHT_KG } from "@/constants/product";
 import { splitShortfall } from "@/lib/helpers/split-shortfall";
 import { roundMoney } from "@/lib/utils/format-money";
 import { newId } from "@/lib/utils/new-id";
@@ -14,11 +15,22 @@ export interface ItemDraft {
   itemDetails: string;
   quantity: string;
   subTotal: string;
+  weightKg: string;
   fromRequestNumber: string | null; // merged in from a linked request, so made to order
 }
 
 function blankItem(): ItemDraft {
-  return { id: newId(), isCustom: false, variant: null, itemName: "", itemDetails: "", quantity: "1", subTotal: "", fromRequestNumber: null };
+  return {
+    id: newId(),
+    isCustom: false,
+    variant: null,
+    itemName: "",
+    itemDetails: "",
+    quantity: "1",
+    subTotal: "",
+    weightKg: String(DEFAULT_PRODUCT_WEIGHT_KG),
+    fromRequestNumber: null,
+  };
 }
 
 function buildItemDrafts(order: Order | null): ItemDraft[] {
@@ -31,6 +43,7 @@ function buildItemDrafts(order: Order | null): ItemDraft[] {
     itemDetails: item.itemDetails,
     quantity: String(item.quantity),
     subTotal: String(item.subTotal),
+    weightKg: String(item.weightKg ?? DEFAULT_PRODUCT_WEIGHT_KG),
     fromRequestNumber: item.fromRequestNumber,
   }));
 }
@@ -44,6 +57,7 @@ function toOrderItem(item: ItemDraft): OrderItem {
     itemDetails: item.itemDetails.trim(),
     quantity: parseInt(item.quantity, 10) || 0,
     subTotal: roundMoney(parseAmount(item.subTotal)),
+    weightKg: item.isCustom ? parseAmount(item.weightKg) : null,
   };
 }
 

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { DEFAULT_PRODUCT_WEIGHT_KG } from "@/constants/product";
 import { useSubmitProduct } from "@/hooks/mutations/use-product-mutations";
 import { withDateFilter } from "@/lib/helpers/date-filter";
 import { newId } from "@/lib/utils/new-id";
@@ -40,6 +41,7 @@ export function useProductForm(product: Product | null, variantIdsInUse: string[
   const [name, setName] = useState(product?.name ?? "");
   // New products start unset, so the category is always a deliberate choice.
   const [category, setCategory] = useState(product?.categoryId ?? "");
+  const [weightKg, setWeightKg] = useState(product?.weightKg ?? DEFAULT_PRODUCT_WEIGHT_KG);
   const [optionNames, setOptionNames] = useState<string[]>(() => (product ? product.optionNames : ["Color"]));
   const [variants, setVariants] = useState<VariantDraft[]>(() => buildVariantDrafts(product));
   const [pending, setPending] = useState(false);
@@ -99,6 +101,7 @@ export function useProductForm(product: Product | null, variantIdsInUse: string[
           name: name.trim(),
           categoryId: category,
           optionNames: names,
+          weightKg,
           variants: variants.map((variant) => ({
             id: variant.id,
             options: Object.fromEntries(names.map((optionName, i) => [optionName, variant.values[i].trim()])),
@@ -121,7 +124,7 @@ export function useProductForm(product: Product | null, variantIdsInUse: string[
     }
   }
 
-  return { name, setName, category, setCategory, options, variantRows, pending, error, goBack, handleSubmit };
+  return { name, setName, category, setCategory, weightKg, setWeightKg, options, variantRows, pending, error, goBack, handleSubmit };
 }
 
 export type ProductOptionsState = ReturnType<typeof useProductForm>["options"];

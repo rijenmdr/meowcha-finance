@@ -12,6 +12,7 @@ interface ProductRow {
   name: string;
   category_id: string;
   option_names: string[];
+  weight_kg: number;
   product_variants: { id: string; options: Record<string, string>; quantity: number; price: number }[] | null;
 }
 
@@ -19,7 +20,7 @@ interface ProductRow {
 export async function getProduct(id: string): Promise<Product | null> {
   const { data, error } = await getSupabase()
     .from("products")
-    .select("id, name, category_id, option_names, product_variants (id, options, quantity, price)")
+    .select("id, name, category_id, option_names, weight_kg, product_variants (id, options, quantity, price)")
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -30,6 +31,7 @@ export async function getProduct(id: string): Promise<Product | null> {
     name: row.name,
     categoryId: row.category_id,
     optionNames: row.option_names,
+    weightKg: row.weight_kg,
     variants: (row.product_variants ?? []).map((v) => ({ id: v.id, options: v.options, quantity: v.quantity, price: v.price })),
   };
 }
@@ -40,6 +42,13 @@ export async function getProductOptionNames(): Promise<string[]> {
   if (error) throw new Error(error.message);
   const names = (data ?? []).flatMap((row: { option_names: string[] }) => row.option_names);
   return [...new Set(names)].sort((a, b) => a.localeCompare(b));
+}
+
+export async function getVariantWeights(variantIds: string[]): Promise<Map<string, number>> {
+  const { data, error } = await getSupabase().from("product_variants").select("id, products (weight_kg)").in("id", variantIds);
+  if (error) throw new Error(error.message);
+  const rows = data as unknown as { id: string; products: { weight_kg: number } }[];
+  return new Map(rows.map((row) => [row.id, row.products.weight_kg]));
 }
 
 interface VariantSearchRow {

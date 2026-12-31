@@ -1,6 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { bookPathaoIfDue } from "@/lib/pathao/booking";
 import { requireSession } from "@/lib/supabase/auth";
 import { getSupabase } from "@/lib/supabase/server";
 import { id as parseId } from "@/lib/validators/shared";
@@ -8,6 +9,7 @@ import { searchParentOrders } from "@/lib/queries/order";
 import { parseLinkedRequest, parseOrder, parseOrderPayment, parseOrderStatus, parseParentOrderSearch } from "@/lib/validators/order";
 import type { OrderStatus } from "@/enums/order-status";
 import type { LinkedRequestDraft, OrderDraft, OrderItem, OrderPayment, ParentOrderPage } from "@/models/order";
+import type { PathaoBookingResult } from "@/models/pathao";
 
 function itemRows(items: OrderItem[]) {
   return items.map((item) => ({
@@ -17,25 +19,26 @@ function itemRows(items: OrderItem[]) {
     item_details: item.itemDetails,
     quantity: item.quantity,
     sub_total: item.subTotal,
+    weight_kg: item.weightKg,
   }));
 }
 
-// Returns the order number, which the DB assigns when the order is first saved.
 // advance, when given, creates the order's advance payment (an income
 // transaction) or updates the one it has; null leaves it as it is.
 // linkedRequest, when given, is the shortfall stock can't cover, saved in the
 // same transaction as a request linked to this order.
+// Resolves to the Pathao booking's result when saving made one due.
 export async function saveOrderAction(
   input: OrderDraft,
   advance: OrderPayment | null,
   linkedRequest: LinkedRequestDraft | null = null,
-): Promise<string> {
+): Promise<PathaoBookingResult | null> {
   await requireSession();
   const order = parseOrder(input);
   const advancePayment = advance === null ? null : parseOrderPayment(advance);
   const request = linkedRequest === null ? null : parseLinkedRequest(linkedRequest);
   // An RPC rather than two upserts, so the order and its items save atomically.
-  const { data, error } = await getSupabase().rpc("save_order", {
+  const { error } = await getSupabase().rpc("save_order", {
     p_order: {
       id: order.id,
       customer_id: order.customerId,
@@ -48,14 +51,23 @@ export async function saveOrderAction(
       requested_date: order.requestedDate,
       note: order.note,
       parent_order_id: order.parentOrderId,
+      recipient_name: order.recipient.name || null,
+      recipient_phone: order.recipient.phone || null,
+      recipient_city_id: order.recipient.cityId,
+      recipient_city_name: order.recipient.cityName,
+      recipient_zone_id: order.recipient.zoneId,
+      recipient_zone_name: order.recipient.zoneName,
+      recipient_area_id: order.recipient.areaId,
+      recipient_area_name: order.recipient.areaName,
     },
     p_items: itemRows(order.items),
     p_payment: advancePayment && paymentRow(advancePayment),
     p_request: request && { id: request.id, items: itemRows(request.items) },
   });
   if (error) throw new Error(error.message);
+  const booking = order.status === "ready_for_delivery" ? await bookPathaoIfDue(order.id) : null;
   refresh();
-  return data as string;
+  return booking;
 }
 
 // The request editor's parent-order picker searches as you type, so it reads
@@ -116,12 +128,13 @@ export async function cancelOrderAction(id: string): Promise<void> {
 // The Orders table's one-click status step. Only the status changes, so the
 // items (and the stock they hold) are left alone. parseOrderStatus rejects
 // requested and cancelled, which only the editor and cancelOrderAction set.
-export async function setOrderStatusAction(id: string, status: OrderStatus): Promise<void> {
+export async function setOrderStatusAction(id: string, status: OrderStatus): Promise<PathaoBookingResult | null> {
   await requireSession();
-  const { error } = await getSupabase()
-    .from("orders")
-    .update({ order_status: parseOrderStatus(status) })
-    .eq("id", parseId(id));
+  const orderId = parseId(id);
+  const next = parseOrderStatus(status);
+  const { error } = await getSupabase().from("orders").update({ order_status: next }).eq("id", orderId);
   if (error) throw new Error(error.message);
+  const booking = next === "ready_for_delivery" ? await bookPathaoIfDue(orderId) : null;
   refresh();
+  return booking;
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import { MAX_PRODUCT_OPTIONS } from "@/constants/product";
+import { MAX_PRODUCT_OPTIONS, PRODUCT_WEIGHTS_KG } from "@/constants/product";
 import { roundMoney } from "@/lib/utils/format-money";
 import type { Product, ProductVariant } from "@/models/product";
 import { fail, id, num, obj, searchPage, str } from "./shared";
@@ -21,11 +21,14 @@ export function parseProduct(value: unknown): Product {
   });
   const combos = new Set(variants.map((x) => optionNames.map((n) => x.options[n].toLowerCase()).join("\u0000")));
   if (combos.size !== variants.length) fail("variants");
+  const weightKg = num(v.weightKg, "weightKg");
+  if (!PRODUCT_WEIGHTS_KG.includes(weightKg)) fail("weightKg");
   return {
     id: id(v.id),
     name: str(v.name, "name", { max: 200, required: true }).trim(),
     categoryId: id(v.categoryId, "categoryId"),
     optionNames,
+    weightKg,
     variants,
   };
 }

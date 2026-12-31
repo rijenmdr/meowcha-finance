@@ -16,7 +16,8 @@ const noDescription = { "aria-describedby": undefined };
 
 // className carries the dialog's max width, e.g. "max-w-105" for 420px.
 // onSubmit may return a promise: the dialog stays open, disabled and showing
-// "Saving…" until it settles, and shows an error instead of closing if it rejects.
+// "Saving…" until it settles, and shows an error instead of closing if it rejects
+// or resolves to an error message.
 export function DialogOverlay({
   title,
   description,
@@ -27,7 +28,7 @@ export function DialogOverlay({
   title: ReactNode;
   description?: ReactNode;
   className: string;
-  onSubmit: (fd: FormData) => Promise<void> | void;
+  onSubmit: (fd: FormData) => Promise<void | string> | void | string;
   children: ReactNode;
 }) {
   const closeDialog = useDialogStore((state) => state.close);
@@ -41,7 +42,8 @@ export function DialogOverlay({
     setError(null);
     startTransition(async () => {
       try {
-        await onSubmit(fd);
+        const message = await onSubmit(fd);
+        if (message) setError(message);
       } catch (err) {
         console.error("Failed to save", err);
         setError("Couldn't save. Check your connection and try again.");

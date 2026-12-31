@@ -7,6 +7,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Panel } from "@/components/shared/panel";
+import { PRODUCT_WEIGHTS_KG } from "@/constants/product";
 import { useLookups } from "@/hooks/use-lookups";
 import { useProductForm } from "@/hooks/use-product-form";
 import { withDateFilter } from "@/lib/helpers/date-filter";
@@ -19,6 +20,7 @@ export function ProductEditor({ mode, product, variantIdsInUse }: { mode: "new" 
   const router = useRouter();
   const nameId = useId();
   const categoryId = useId();
+  const weightId = useId();
   const { productCategoryOptions } = useLookups();
   const form = useProductForm(product, variantIdsInUse);
 
@@ -77,6 +79,18 @@ export function ProductEditor({ mode, product, variantIdsInUse }: { mode: "new" 
                 ))}
               </NativeSelect>
             )}
+          </Field>
+
+          <Field className="max-w-md">
+            <FieldLabel htmlFor={weightId}>Weight per unit</FieldLabel>
+            <NativeSelect id={weightId} value={String(form.weightKg)} onChange={(e) => form.setWeightKg(Number(e.target.value))} required>
+              {PRODUCT_WEIGHTS_KG.map((weight) => (
+                <NativeSelectOption key={weight} value={String(weight)}>
+                  {weight} kg
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            <FieldDescription>Used to work out the parcel weight for Pathao.</FieldDescription>
           </Field>
 
           <ProductOptionFields options={form.options} />

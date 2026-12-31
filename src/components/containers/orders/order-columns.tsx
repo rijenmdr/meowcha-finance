@@ -4,6 +4,8 @@ import { ORDER_STATUS_CLASSES } from "@/constants/order-status";
 import { cn } from "@/lib/utils/cn";
 import type { OrdersTab } from "@/enums/orders-tab";
 import type { CancellableRow, OrderRow, PaymentTarget } from "@/models/order";
+import type { PathaoLinkTarget } from "@/models/pathao";
+import { OrderPathaoCell } from "./order-pathao-cell";
 import { OrderRowActions } from "./order-row-actions";
 import { RequestRowActions } from "./request-row-actions";
 
@@ -15,6 +17,8 @@ export interface OrderRowHandlers {
   cancelOrder: (row: CancellableRow) => void;
   deleteOrder: (row: OrderRow) => void;
   mergeRequest: (row: OrderRow) => void;
+  bookPathao: (row: OrderRow) => void;
+  openLinkPathao: (target: PathaoLinkTarget) => void;
 }
 
 const pillClass = "inline-block px-2 py-0.75 text-11 whitespace-nowrap";
@@ -131,6 +135,11 @@ function orderColumns(handlers: OrderRowHandlers): ColumnDef<OrderRow>[] {
         <div className="flex flex-col items-start gap-1">
           <span className={cn(pillClass, row.original.statusClass)}>{row.original.status}</span>
           <span className={cn(pillClass, row.original.paymentStatusClass)}>{row.original.paymentStatus}</span>
+          <OrderPathaoCell
+            pathao={row.original.pathao}
+            onBook={() => handlers.bookPathao(row.original)}
+            onLink={() => handlers.openLinkPathao({ orderId: row.original.id, orderNumber: row.original.orderNumber })}
+          />
         </div>
       ),
     },

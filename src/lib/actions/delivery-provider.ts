@@ -7,7 +7,7 @@ import { id as parseId } from "@/lib/validators/shared";
 import { parseDeliveryProvider } from "@/lib/validators/delivery-provider";
 import type { DeliveryProvider } from "@/models/delivery-provider";
 
-export async function saveDeliveryProviderAction(input: DeliveryProvider): Promise<void> {
+export async function saveDeliveryProviderAction(input: Pick<DeliveryProvider, "id" | "name">): Promise<void> {
   await requireSession();
   const provider = parseDeliveryProvider(input);
   const { error } = await getSupabase().from("delivery_providers").upsert(provider);

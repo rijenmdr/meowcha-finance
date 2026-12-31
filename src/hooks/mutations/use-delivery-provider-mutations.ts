@@ -4,7 +4,7 @@ import { deleteDeliveryProviderAction, saveDeliveryProviderAction } from "@/lib/
 import { newId } from "@/lib/utils/new-id";
 import { confirm, notify } from "@/stores/use-confirm-store";
 import { useDialogStore } from "@/stores/use-dialog-store";
-import type { DeliveryProvider, DeliveryProviderSubmitValues } from "@/models/delivery-provider";
+import type { DeliveryProviderSubmitValues } from "@/models/delivery-provider";
 import type { UsedRow } from "@/models/table-row";
 import { useOptimisticRows } from "../use-optimistic-rows";
 
@@ -13,7 +13,7 @@ export function useSubmitDeliveryProvider() {
 
   return async function submitDeliveryProvider(values: DeliveryProviderSubmitValues) {
     const { editId, close } = useDialogStore.getState();
-    const rec: DeliveryProvider = { id: editId || newId(), name: values.name };
+    const rec = { id: editId || newId(), name: values.name };
     // Mirrors the DB's unique (name), but case-insensitively.
     const duplicate = deliveryProviders.some((x) => x.id !== rec.id && x.name.toLowerCase() === rec.name.toLowerCase());
     if (duplicate) {

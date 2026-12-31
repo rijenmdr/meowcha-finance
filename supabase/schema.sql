@@ -119,7 +119,10 @@ create table if not exists products (
   name text not null,
   category_id text not null references product_categories(id) on delete restrict,
   -- Ordered names of the options each variant sets, e.g. {Color,Type}.
-  option_names text[] not null default '{}'
+  option_names text[] not null default '{}',
+  -- Shipping weight of one unit, used for Pathao bookings.
+  weight_kg numeric not null default 0.2
+    constraint products_weight_kg_check check (weight_kg = 0.2 or (weight_kg between 0.5 and 10 and mod(weight_kg * 2, 1) = 0))
 );
 create unique index if not exists products_name_key on products (lower(btrim(name)));
 create index if not exists products_category_id_idx on products (category_id);
@@ -139,7 +142,28 @@ create index if not exists product_variants_product_id_idx on product_variants (
 -- Who carries an order to the customer (a courier, self pickup…).
 create table if not exists delivery_providers (
   id text primary key default gen_random_uuid()::text,
-  name text not null unique
+  name text not null unique,
+  -- 'pathao' orders are booked with Pathao's API when marked ready for delivery.
+  kind text not null default 'manual'
+    constraint delivery_providers_kind_check check (kind in ('manual', 'pathao'))
+);
+create unique index if not exists delivery_providers_one_pathao on delivery_providers (kind) where kind = 'pathao';
+
+insert into delivery_providers (name, kind)
+select 'Pathao', 'pathao' where not exists (select 1 from delivery_providers where kind = 'pathao');
+
+-- The Pathao API tokens (encrypted by the server). Each refresh token works once,
+-- so the current pair has to be persisted; refresh_lock_until lets one request refresh.
+create table if not exists pathao_tokens (
+  id text primary key default 'pathao' check (id = 'pathao'),
+  -- Fingerprint of PATHAO_REFRESH_TOKEN, so a new value in the env replaces the stored chain.
+  seed_hash text not null,
+  refresh_token_encrypted text not null,
+  access_token_encrypted text,
+  access_expires_at timestamptz,
+  refresh_expires_at timestamptz,
+  refresh_lock_until timestamptz,
+  updated_at timestamptz not null default now()
 );
 
 -- How the customer pays for an order (cash, eSewa, bank transfer…).
@@ -186,6 +210,30 @@ create table if not exists orders (
   -- Both optional: deleting a provider or method unlinks its orders.
   delivery_provider_id text references delivery_providers(id) on delete set null,
   payment_method_id text references payment_methods(id) on delete set null,
+  -- Who the parcel goes to; delivery_location is the street address. City and
+  -- zone are Pathao's ids, with their names as picked.
+  recipient_name text,
+  recipient_phone text,
+  recipient_city_id integer,
+  recipient_city_name text,
+  recipient_zone_id integer,
+  recipient_zone_name text,
+  recipient_area_id integer,
+  recipient_area_name text,
+  -- Pathao booking state. 'pending' is in flight, or unconfirmed if it stays that way.
+  pathao_status text constraint orders_pathao_status_check check (pathao_status in ('pending', 'created', 'failed')),
+  pathao_error text,
+  pathao_consignment_id text,
+  pathao_delivery_fee numeric,
+  pathao_attempted_at timestamptz,
+  pathao_booked_at timestamptz,
+  -- Latest Pathao webhook delivery lifecycle, invoice/paid info and COD amount.
+  pathao_delivery_status text,
+  pathao_status_updated_at timestamptz,
+  pathao_invoice_id text,
+  pathao_paid_at timestamptz,
+  pathao_collected_amount numeric
+    constraint orders_pathao_collected_amount_check check (pathao_collected_amount is null or pathao_collected_amount >= 0),
   total_price numeric generated always as (sub_total + delivery_charge) stored,
   amount_paid numeric not null default 0 check (amount_paid >= 0 and amount_paid <= sub_total + delivery_charge),
   -- Derived so it can never disagree with amount_paid.
@@ -197,6 +245,7 @@ create table if not exists orders (
 );
 
 create index if not exists orders_parent_order_id_idx on orders (parent_order_id) where parent_order_id is not null;
+create index if not exists orders_pathao_consignment_id_idx on orders (pathao_consignment_id) where pathao_consignment_id is not null;
 
 -- Once assigned, an order number never changes.
 create or replace function keep_order_number() returns trigger
@@ -243,7 +292,7 @@ begin
     if old.order_status = 'requested' and new.order_status = 'processing' and old.parent_order_id is not null then
       raise exception 'Request % is linked to an order. Merge it into that order instead', old.order_number;
     end if;
-    if new.order_status = 'cancelled' and old.order_status not in ('requested', 'processing', 'ready_for_delivery') then
+    if new.order_status = 'cancelled' and old.order_status not in ('requested', 'processing', 'ready_for_delivery', 'out_for_delivery') then
       raise exception 'Order % can no longer be cancelled', old.order_number;
     end if;
     if new.order_status <> 'cancelled' then
@@ -274,11 +323,18 @@ create table if not exists order_items (
   item_details text not null default '',
   quantity integer not null check (quantity > 0),
   sub_total numeric not null check (sub_total >= 0),
+  -- Shipping weight of one custom unit, used for Pathao. Catalog lines leave it null
+  -- and take their weight from the product.
+  weight_kg numeric,
   -- False for items saved before stock tracking began: their orders never touch stock.
   stock_tracked boolean not null default true,
   -- Set on lines merged in from a linked request (merge_request).
   from_request_number text,
-  requested_date date
+  requested_date date,
+  constraint order_items_weight_kg_check
+    check (weight_kg is null or weight_kg = 0.2 or (weight_kg between 0.5 and 10 and mod(weight_kg * 2, 1) = 0)),
+  constraint order_items_catalog_weight_check
+    check (variant_id is null or weight_kg is null)
 );
 
 -- A merged made-to-order line sits next to the stocked line for the same variant.
@@ -350,6 +406,7 @@ alter table product_variants enable row level security;
 alter table orders enable row level security;
 alter table order_items enable row level security;
 alter table delivery_providers enable row level security;
+alter table pathao_tokens enable row level security;
 alter table payment_methods enable row level security;
 
 -- Keeps orders.amount_paid equal to the sum of the order's payments. The
@@ -546,7 +603,15 @@ begin
       'delivery_location', v_parent.delivery_location,
       'delivery_provider_id', v_parent.delivery_provider_id,
       'payment_method_id', v_parent.payment_method_id,
-      'note', v_parent.note
+      'note', v_parent.note,
+      'recipient_name', v_parent.recipient_name,
+      'recipient_phone', v_parent.recipient_phone,
+      'recipient_city_id', v_parent.recipient_city_id,
+      'recipient_city_name', v_parent.recipient_city_name,
+      'recipient_zone_id', v_parent.recipient_zone_id,
+      'recipient_zone_name', v_parent.recipient_zone_name,
+      'recipient_area_id', v_parent.recipient_area_id,
+      'recipient_area_name', v_parent.recipient_area_name
     );
     p_payment := null;
   end if;
@@ -597,16 +662,28 @@ begin
     returning order_number, requested_date into v_order_number, v_requested_date;
   end if;
 
+  update orders set
+    recipient_name = p_order->>'recipient_name',
+    recipient_phone = p_order->>'recipient_phone',
+    recipient_city_id = (p_order->>'recipient_city_id')::integer,
+    recipient_city_name = p_order->>'recipient_city_name',
+    recipient_zone_id = (p_order->>'recipient_zone_id')::integer,
+    recipient_zone_name = p_order->>'recipient_zone_name',
+    recipient_area_id = (p_order->>'recipient_area_id')::integer,
+    recipient_area_name = p_order->>'recipient_area_name'
+  where id = v_id;
+
   -- Requests are made to order: their items never touch stock, even after conversion.
   if v_requested_date is not null then
     v_tracked := false;
   end if;
 
   delete from order_items where order_id = v_id;
-  insert into order_items (id, order_id, variant_id, item_name, item_details, quantity, sub_total, stock_tracked, from_request_number, requested_date)
+  insert into order_items (id, order_id, variant_id, item_name, item_details, quantity, sub_total, weight_kg, stock_tracked, from_request_number, requested_date)
   select
     x->>'id', v_id, nullif(x->>'variant_id', ''), x->>'item_name', coalesce(x->>'item_details', ''),
     (x->>'quantity')::integer, (x->>'sub_total')::numeric,
+    case when nullif(x->>'variant_id', '') is null then (x->>'weight_kg')::numeric end,
     case
       when nullif(x->>'variant_id', '') is null then false
       when v_old->(x->>'id')->>'variant_id' is null then v_tracked
@@ -622,7 +699,15 @@ begin
     delivery_location = o.delivery_location,
     delivery_provider_id = o.delivery_provider_id,
     payment_method_id = o.payment_method_id,
-    note = o.note
+    note = o.note,
+    recipient_name = o.recipient_name,
+    recipient_phone = o.recipient_phone,
+    recipient_city_id = o.recipient_city_id,
+    recipient_city_name = o.recipient_city_name,
+    recipient_zone_id = o.recipient_zone_id,
+    recipient_zone_name = o.recipient_zone_name,
+    recipient_area_id = o.recipient_area_id,
+    recipient_area_name = o.recipient_area_name
   from orders o
   where o.id = v_id and c.parent_order_id = v_id and c.order_status = 'requested';
   update transactions t set customer_id = c.customer_id
@@ -660,7 +745,7 @@ begin
   if not found then
     raise exception 'Order % not found', p_id;
   end if;
-  if v_status not in ('requested', 'processing', 'ready_for_delivery') then
+  if v_status not in ('requested', 'processing', 'ready_for_delivery', 'out_for_delivery') then
     raise exception 'This order can no longer be cancelled';
   end if;
 
@@ -737,17 +822,19 @@ as $$
 declare
   v_id text := p_product->>'id';
 begin
-  insert into products (id, name, category_id, option_names)
+  insert into products (id, name, category_id, option_names, weight_kg)
   values (
     v_id,
     p_product->>'name',
     p_product->>'category_id',
-    array(select jsonb_array_elements_text(p_product->'option_names'))
+    array(select jsonb_array_elements_text(p_product->'option_names')),
+    coalesce((p_product->>'weight_kg')::numeric, 0.2)
   )
   on conflict (id) do update set
     name = excluded.name,
     category_id = excluded.category_id,
-    option_names = excluded.option_names;
+    option_names = excluded.option_names,
+    weight_kg = excluded.weight_kg;
 
   delete from product_variants
   where product_id = v_id
@@ -779,6 +866,229 @@ grant execute on function next_order_number() to service_role;
 grant execute on function add_order_payment(text, jsonb) to service_role;
 grant execute on function save_order(jsonb, jsonb, jsonb, jsonb) to service_role;
 grant execute on function split_order_advance(text, jsonb) to service_role;
+
+-- Marks an order as being booked, in one statement so two requests can't both
+-- send it. An unanswered ('pending') booking is only reclaimed by a retry.
+create or replace function claim_pathao_booking(p_id text, p_retry boolean, p_unconfirmed_seconds integer) returns boolean
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  update orders set pathao_status = 'pending', pathao_error = null, pathao_attempted_at = now()
+  where id = p_id and order_status = 'ready_for_delivery' and pathao_consignment_id is null
+    and (
+      pathao_status is null or pathao_status = 'failed'
+      or (p_retry and pathao_status = 'pending' and pathao_attempted_at < now() - make_interval(secs => p_unconfirmed_seconds))
+    );
+  return found;
+end;
+$$;
+
+-- Lets one request at a time spend the single-use refresh token.
+create or replace function claim_pathao_refresh(p_refresh_token text, p_lock_seconds integer) returns boolean
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  update pathao_tokens set refresh_lock_until = now() + make_interval(secs => p_lock_seconds)
+  where id = 'pathao' and refresh_token_encrypted = p_refresh_token
+    and (refresh_lock_until is null or refresh_lock_until < now());
+  return found;
+end;
+$$;
+
+revoke execute on function claim_pathao_booking(text, boolean, integer) from public, anon, authenticated;
+revoke execute on function claim_pathao_refresh(text, integer) from public, anon, authenticated;
+grant execute on function claim_pathao_booking(text, boolean, integer) to service_role;
+grant execute on function claim_pathao_refresh(text, integer) to service_role;
+
+-- Applies one Pathao webhook event: attaches a missing consignment, records the
+-- latest delivery lifecycle (monotonic by event time), progresses the order
+-- status without regressing, stores invoice/paid info, and books COD as one
+-- idempotent income payment capped at the remaining balance.
+create or replace function apply_pathao_webhook(p_payload jsonb) returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_consignment text := nullif(btrim(coalesce(p_payload->>'consignment_id', '')), '');
+  v_order_number text := nullif(btrim(coalesce(p_payload->>'order_number', '')), '');
+  v_delivery_status text := nullif(btrim(coalesce(p_payload->>'delivery_status', '')), '');
+  v_app_status text := nullif(btrim(coalesce(p_payload->>'app_status', '')), '');
+  v_event_at timestamptz := coalesce(nullif(p_payload->>'event_at', '')::timestamptz, now());
+  v_payment_date date := coalesce(nullif(p_payload->>'payment_date', '')::date, (now() at time zone 'Asia/Kathmandu')::date);
+  v_delivery_fee numeric := nullif(p_payload->>'delivery_fee', '')::numeric;
+  v_collected numeric := nullif(p_payload->>'collected_amount', '')::numeric;
+  v_invoice_id text := nullif(btrim(coalesce(p_payload->>'invoice_id', '')), '');
+  v_paid boolean := coalesce((p_payload->>'paid')::boolean, false);
+  v_collect_cod boolean := coalesce((p_payload->>'collect_cod')::boolean, false);
+  v_order orders%rowtype;
+  v_fresh boolean;
+  v_apply_app_status boolean := false;
+  v_cod_id text;
+  v_other_paid numeric;
+  v_remaining numeric;
+  v_cod_amount numeric := 0;
+  v_category_id text;
+  v_channel_id text;
+begin
+  if v_consignment is not null then
+    select o.* into v_order
+    from orders o
+    where o.pathao_consignment_id = v_consignment
+    order by o.id
+    limit 1;
+  end if;
+  if not found and v_order_number is not null then
+    select o.* into v_order
+    from orders o
+    join delivery_providers dp on dp.id = o.delivery_provider_id
+    where o.order_number = v_order_number
+      and o.pathao_consignment_id is null
+      and dp.kind = 'pathao'
+    limit 1;
+  end if;
+  if not found then
+    return jsonb_build_object('status', 'ignored');
+  end if;
+
+  -- Older events that arrive late never overwrite a newer status.
+  v_fresh := v_order.pathao_status_updated_at is null or v_event_at >= v_order.pathao_status_updated_at;
+
+  if v_fresh and v_app_status in ('out_for_delivery', 'delivered', 'cancelled')
+    and (
+      (v_app_status = 'out_for_delivery' and v_order.order_status in ('processing', 'ready_for_delivery'))
+      or (v_app_status = 'delivered' and v_order.order_status in ('processing', 'ready_for_delivery', 'out_for_delivery'))
+      or (v_app_status = 'cancelled' and v_order.order_status in ('processing', 'ready_for_delivery', 'out_for_delivery'))
+    )
+    and (
+      v_app_status = 'cancelled'
+      or not exists (
+        select 1
+        from orders c
+        where c.parent_order_id = v_order.id and c.order_status = 'requested'
+      )
+    ) then
+    v_apply_app_status := true;
+  end if;
+
+  update orders o set
+    pathao_consignment_id = coalesce(o.pathao_consignment_id, v_consignment),
+    pathao_status = case
+      when o.pathao_consignment_id is null and v_consignment is not null then 'created'
+      else o.pathao_status
+    end,
+    pathao_error = case
+      when o.pathao_consignment_id is null and v_consignment is not null then null
+      else o.pathao_error
+    end,
+    pathao_booked_at = case
+      when o.pathao_consignment_id is null and v_consignment is not null then coalesce(o.pathao_booked_at, v_event_at)
+      else o.pathao_booked_at
+    end,
+    pathao_delivery_status = case
+      when v_fresh and v_delivery_status is not null then v_delivery_status
+      else o.pathao_delivery_status
+    end,
+    pathao_status_updated_at = case
+      when v_fresh and v_delivery_status is not null then v_event_at
+      else o.pathao_status_updated_at
+    end,
+    pathao_delivery_fee = case
+      when v_fresh and v_delivery_fee is not null then v_delivery_fee
+      else o.pathao_delivery_fee
+    end,
+    pathao_collected_amount = case
+      when v_fresh and v_collected is not null then v_collected
+      else o.pathao_collected_amount
+    end,
+    pathao_invoice_id = coalesce(v_invoice_id, o.pathao_invoice_id),
+    pathao_paid_at = case
+      when v_paid then coalesce(o.pathao_paid_at, v_event_at)
+      else o.pathao_paid_at
+    end,
+    order_status = case
+      when v_apply_app_status then v_app_status
+      else o.order_status
+    end
+  where o.id = v_order.id;
+
+  -- A Pathao cancellation puts back stock once, like cancel_order, and cancels
+  -- any open linked requests.
+  if v_apply_app_status and v_app_status = 'cancelled' then
+    update orders set order_status = 'cancelled' where parent_order_id = v_order.id and order_status = 'requested';
+    update product_variants v set quantity = v.quantity + x.quantity
+    from (
+      select oi.variant_id, sum(oi.quantity) as quantity
+      from order_items oi
+      where oi.order_id = v_order.id and oi.stock_tracked
+      group by oi.variant_id
+    ) x
+    where v.id = x.variant_id;
+    update order_items set stock_tracked = false where order_id = v_order.id and stock_tracked;
+  end if;
+
+  -- COD is collected on delivery. One deterministic income payment per order,
+  -- capped at what the order still owes; order.paid is only settlement info.
+  if v_collect_cod and v_collected is not null and v_collected > 0
+    and v_order.order_status <> 'cancelled'
+    and not (v_apply_app_status and v_app_status = 'cancelled') then
+    v_cod_id := 'pathao-cod-' || v_order.id;
+    select coalesce(sum(t.amount), 0) into v_other_paid
+    from transactions t
+    where t.order_id = v_order.id and t.id <> v_cod_id;
+    v_remaining := greatest(v_order.total_price - v_other_paid, 0);
+    v_cod_amount := least(v_collected, v_remaining);
+
+    if v_cod_amount > 0 then
+      select c.id into v_category_id
+      from categories c
+      where c.type = 'income'
+      order by (c.name = 'Order Sales') desc, c.name
+      limit 1;
+      if v_category_id is null then
+        raise exception 'No income category exists for Pathao collections';
+      end if;
+
+      select c.id into v_channel_id
+      from channels c
+      where c.type = 'income' and lower(btrim(c.name)) = 'pathao'
+      order by c.id
+      limit 1;
+
+      insert into transactions (id, date, type, category_id, description, amount, channel_id, customer_id, order_id)
+      values (
+        v_cod_id, v_payment_date, 'income', v_category_id,
+        'Pathao COD for ' || v_order.order_number,
+        v_cod_amount, v_channel_id, v_order.customer_id, v_order.id
+      )
+      on conflict (id) do update set
+        date = excluded.date,
+        category_id = excluded.category_id,
+        description = excluded.description,
+        amount = excluded.amount,
+        channel_id = excluded.channel_id,
+        customer_id = excluded.customer_id,
+        order_id = excluded.order_id;
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'status', 'updated',
+    'order_id', v_order.id,
+    'order_number', v_order.order_number,
+    'delivery_status', case when v_fresh and v_delivery_status is not null then v_delivery_status else v_order.pathao_delivery_status end,
+    'order_status', case when v_apply_app_status then v_app_status else v_order.order_status end,
+    'cod_amount', v_cod_amount
+  );
+end;
+$$;
+
+revoke execute on function apply_pathao_webhook(jsonb) from public, anon, authenticated;
+grant execute on function apply_pathao_webhook(jsonb) to service_role;
 
 -- Server-side aggregates and list paging (also migrations/013_server_aggregates.sql).
 
@@ -998,7 +1308,11 @@ as $$
       o.delivery_charge, o.delivery_location, o.delivery_provider_id, o.payment_method_id,
       o.total_price, o.amount_paid, o.payment_status, o.requested_date, o.note,
       o.parent_order_id, po.order_number as parent_order_number,
-      cu.name as customer_name, dp.name as delivery_provider_name, pm.name as payment_method_name
+      o.pathao_status, o.pathao_error, o.pathao_consignment_id, o.pathao_attempted_at,
+      o.pathao_delivery_status, o.pathao_status_updated_at, o.pathao_invoice_id,
+      o.pathao_paid_at, o.pathao_collected_amount,
+      cu.name as customer_name, dp.name as delivery_provider_name, dp.kind as delivery_provider_kind,
+      pm.name as payment_method_name
     from orders o
     join customers cu on cu.id = o.customer_id
     left join orders po on po.id = o.parent_order_id

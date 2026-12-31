@@ -6,9 +6,14 @@ export function monthKey(d: string): string {
 // the browser on the same date, whatever zone either machine is set to.
 const BUSINESS_TIME_ZONE = "Asia/Kathmandu";
 
-// Today's date as YYYY-MM-DD ("en-CA" formats dates that way).
+// A date in Nepal as YYYY-MM-DD ("en-CA" formats dates that way).
+export function dateInNepal(date: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIME_ZONE }).format(date);
+}
+
+// Today's date as YYYY-MM-DD.
 export function todayISO(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIME_ZONE }).format(new Date());
+  return dateInNepal(new Date());
 }
 
 // Date math below parses YYYY-MM-DD as UTC and reads it back with

@@ -11,6 +11,7 @@ export interface Product {
   name: string;
   categoryId: string;
   optionNames: string[];
+  weightKg: number; // shipping weight of one unit
   variants: ProductVariant[];
 }
 
@@ -19,6 +20,7 @@ export interface ProductSubmitValues {
   name: string;
   categoryId: string;
   optionNames: string[];
+  weightKg: number;
   variants: ProductVariant[];
 }
 

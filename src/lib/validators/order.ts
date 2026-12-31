@@ -3,7 +3,9 @@ import { orderTotals } from "@/lib/helpers/order-totals";
 import { roundMoney } from "@/lib/utils/format-money";
 import type { OrderStatus } from "@/enums/order-status";
 import type { LinkedRequestDraft, OrderDraft, OrderItem, OrderPayment } from "@/models/order";
-import { date, fail, id, num, obj, str } from "./shared";
+import type { Recipient } from "@/models/pathao";
+import { parsePathaoId } from "./pathao";
+import { date, fail, id, num, obj, str, weight } from "./shared";
 
 // What the editor may save. "cancelled" only comes from cancelOrderAction.
 const SAVE_ORDER_STATUSES: readonly OrderStatus[] = ["requested", "processing", "ready_for_delivery", "out_for_delivery", "delivered"];
@@ -37,10 +39,34 @@ function parseItems(value: unknown): OrderItem[] {
       itemDetails: str(item.itemDetails, "itemDetails", { max: 500 }).trim(),
       quantity,
       subTotal: roundMoney(num(item.subTotal, "subTotal")),
+      weightKg: isCustom ? weight(item.weightKg) : null,
     };
   });
   if (new Set(items.map((i) => i.id)).size !== items.length) fail("items");
   return items;
+}
+
+// Booking checks these are complete; saving only checks their shape.
+function parseRecipient(value: unknown): Recipient {
+  const v = obj(value, "recipient");
+  const text = (raw: unknown, field: string, max: number) => (raw == null ? "" : str(raw, field, { max }).trim());
+  const place = (rawId: unknown, rawName: unknown, field: string) => {
+    if (rawId == null) return { id: null, name: null };
+    return { id: parsePathaoId(rawId, `${field}Id`), name: text(rawName, `${field}Name`, 100) };
+  };
+  const city = place(v.cityId, v.cityName, "city");
+  const zone = place(v.zoneId, v.zoneName, "zone");
+  const area = place(v.areaId, v.areaName, "area");
+  return {
+    name: text(v.name, "recipientName", 100),
+    phone: text(v.phone, "recipientPhone", 20),
+    cityId: city.id,
+    cityName: city.name,
+    zoneId: zone.id,
+    zoneName: zone.name,
+    areaId: area.id,
+    areaName: area.name,
+  };
 }
 
 // Totals and payment status are recomputed rather than trusted, matching what
@@ -69,6 +95,7 @@ export function parseOrder(value: unknown): OrderDraft {
     note: v.note != null && String(v.note).trim() !== "" ? str(v.note, "note", { max: 2000 }).trim() : null,
     // save_order only reads it on a new request, and copies the rest from that order.
     parentOrderId: v.parentOrderId != null && v.parentOrderId !== "" ? id(v.parentOrderId, "parentOrderId") : null,
+    recipient: parseRecipient(v.recipient),
     amountPaid,
     ...totals,
   };

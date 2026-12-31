@@ -12,6 +12,7 @@ import { PaymentDialog } from "./payment-dialog";
 import { DeliveryProviderDialog } from "./delivery-provider-dialog";
 import { PaymentMethodDialog } from "./payment-method-dialog";
 import { ProductCategoryDialog } from "./product-category-dialog";
+import { PathaoLinkDialog } from "./pathao-link-dialog";
 
 // Keyed by dialog+editId so the uncontrolled form fields (defaultValue) reset
 // whenever a different record is opened for editing, mirroring the source's
@@ -32,5 +33,6 @@ export function DialogHost() {
   if (dialog === "deliveryProvider") return <DeliveryProviderDialog key={key} />;
   if (dialog === "paymentMethod") return <PaymentMethodDialog key={key} />;
   if (dialog === "productCategory") return <ProductCategoryDialog key={key} />;
+  if (dialog === "pathaoLink") return <PathaoLinkDialog key={key} />;
   return null;
 }

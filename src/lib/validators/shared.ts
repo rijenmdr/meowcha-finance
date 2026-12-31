@@ -1,4 +1,5 @@
 import "server-only";
+import { PRODUCT_WEIGHTS_KG } from "@/constants/product";
 import type { TxnType } from "@/enums/txn-type";
 
 // Server actions are public POST endpoints: their arguments arrive as untrusted
@@ -33,6 +34,12 @@ export function date(value: unknown, field: string): string {
   const s = str(value, field, { max: 10 });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s))) fail(field);
   return s;
+}
+
+export function weight(value: unknown, field = "weightKg"): number {
+  const w = num(value, field);
+  if (!PRODUCT_WEIGHTS_KG.includes(w)) fail(field);
+  return w;
 }
 
 export function txnType(value: unknown): TxnType {

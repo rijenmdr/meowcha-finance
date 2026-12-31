@@ -9,6 +9,7 @@ import type { OrderEditorMode } from "@/enums/order-editor-mode";
 import type { OrderStatus } from "@/enums/order-status";
 import type { Order, OrderSubmitValues, ParentOrder, PaymentSubmitValues } from "@/models/order";
 import { useOrderItems } from "./use-order-items";
+import { useOrderRecipient } from "./use-order-recipient";
 
 // A request's order date is its request date until it's converted.
 function readOrderDates(mode: OrderEditorMode, order: Order | null, formData: FormData) {
@@ -73,12 +74,14 @@ export function useOrderForm(mode: OrderEditorMode, order: Order | null) {
   const advance = order?.advance ?? null;
   const tracksStock = mode === "new" || (mode === "edit" && !!order?.stockTracked);
   const orderItems = useOrderItems(order, { tracksStock });
+  const recipient = useOrderRecipient(order?.recipient);
 
   // The advance field holds the whole advance, linked requests' shares included.
   const linkedRequests = order?.linkedRequests ?? { total: 0, advance: 0 };
   const initialAdvance = roundMoney((advance?.amount ?? 0) + linkedRequests.advance);
 
   const [parent, setParent] = useState<ParentOrder | null>(order?.parentOrder ?? null);
+  const [providerId, setProviderId] = useState(order?.deliveryProviderId ?? "");
   const [deliveryCharge, setDeliveryCharge] = useState(order ? String(order.deliveryCharge) : "0");
   const [advanceAmount, setAdvanceAmount] = useState(String(initialAdvance));
   const [pending, setPending] = useState(false);
@@ -101,6 +104,12 @@ export function useOrderForm(mode: OrderEditorMode, order: Order | null) {
   const requestsAdvance = parent ? (advance?.amount ?? 0) : roundMoney(savedAdvance - ownAdvance);
   const statusLock = statusLockReason(order, orderItems.toMake.length > 0);
 
+  // Choosing a parent remounts the fields, which resets the provider select.
+  function changeParent(next: ParentOrder | null) {
+    setParent(next);
+    setProviderId(order?.deliveryProviderId ?? "");
+  }
+
   // Requests go back to their own tab; everything else to the Orders tab.
   function goBack() {
     router.push(withDateFilter("/orders", isRequest ? { tab: "requests" } : {}));
@@ -116,6 +125,7 @@ export function useOrderForm(mode: OrderEditorMode, order: Order | null) {
       status: isRequest ? "requested" : ((formData.get("status") as OrderStatus | null) ?? order?.status ?? "processing"),
       items: orderItems.orderLines,
       toMake: orderItems.toMake,
+      recipient: recipient.value,
       deliveryCharge: roundMoney(savedDeliveryCharge),
       parentOrderId: canPickParent ? (parent?.id ?? null) : null,
       advance: parent ? null : readAdvance(formData, roundMoney(savedAdvance)),
@@ -149,7 +159,10 @@ export function useOrderForm(mode: OrderEditorMode, order: Order | null) {
     tracksStock,
     canPickParent,
     parent,
-    setParent,
+    setParent: changeParent,
+    providerId,
+    setProviderId,
+    recipient,
     statusLock,
     advance,
     orderItems,
