@@ -35,8 +35,10 @@ export default async function proxy(req: NextRequest) {
     },
   });
 
-  const { data } = await supabase.auth.getUser();
-  const isLoggedIn = !!data.user?.email && (!process.env.ADMIN_EMAIL || data.user.email.toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase());
+  // Verify the JWT locally when possible (getClaims) instead of a network call on every request.
+  const { data } = await supabase.auth.getClaims();
+  const email = data?.claims?.email;
+  const isLoggedIn = typeof email === "string" && !!email && (!process.env.ADMIN_EMAIL || email.toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase());
   const isLoginPage = req.nextUrl.pathname === "/login";
 
   if (isLoginPage) {
@@ -55,5 +57,5 @@ export default async function proxy(req: NextRequest) {
 
 export const config = {
   // The manifest, service worker and icons are fetched without cookies, so they must skip the login gate.
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|icons/|icon.svg|apple-icon.png).*)"],
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|icons/|logo/|icon.png|apple-icon.png).*)"],
 };

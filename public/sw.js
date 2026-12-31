@@ -1,6 +1,6 @@
 // Only static, non-private files are cached. Pages, server-action calls and
 // data are never stored, because they hold the business's finances.
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC_CACHE = `meowcha-static-${VERSION}`;
 const OFFLINE_URL = "/offline.html";
 

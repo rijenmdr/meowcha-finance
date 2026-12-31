@@ -38,18 +38,20 @@ export async function createSupabaseServerAuthClient() {
 
 export async function requireSupabaseUser() {
     const supabase = await createSupabaseServerAuthClient();
-    const { data, error } = await supabase.auth.getUser();
+    // getClaims verifies the JWT locally when the project uses asymmetric signing keys,
+    // unlike getUser which always makes a network request to Supabase Auth.
+    const { data, error } = await supabase.auth.getClaims();
     if (error) throw new Error(error.message);
 
-    const user = data.user;
-    if (!user?.email) throw new Error("Unauthorized");
+    const email = data?.claims?.email;
+    if (typeof email !== "string" || !email) throw new Error("Unauthorized");
 
     const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-    if (adminEmail && user.email.toLowerCase() !== adminEmail) {
+    if (adminEmail && email.toLowerCase() !== adminEmail) {
         throw new Error("Unauthorized");
     }
 
-    return user;
+    return { email };
 }
 
 // The first call in every server action.

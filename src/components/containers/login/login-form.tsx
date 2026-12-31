@@ -47,12 +47,8 @@ export function LoginForm() {
     <form onSubmit={handleSubmit} className="relative flex w-full max-w-95 flex-col gap-3.5 border border-line bg-surface p-7 shadow-card">
       <CornerBrackets />
 
-      <div className="mb-1.5 flex items-center gap-3">
-        <Logo className="size-10" />
-        <div>
-          <div className="font-condensed text-22 font-semibold tracking-[-0.01em]">Meowcha</div>
-          <div className="mt-0.75 text-11 tracking-widest text-accent-500 uppercase">Finance</div>
-        </div>
+      <div className="mb-1.5 flex justify-center">
+        <Logo className="w-40" />
       </div>
 
       <Field>

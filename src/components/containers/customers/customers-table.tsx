@@ -3,20 +3,26 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo } from "react";
 import type { Customer } from "@/models/customer";
+import type { TableQuery } from "@/lib/helpers/table-params";
 import { Panel } from "@/components/shared/panel";
 import { DeleteButton, EditButton } from "@/components/shared/icon-button";
 import { useDialogStore } from "@/stores/use-dialog-store";
+import { useNavigationStore } from "@/stores/use-navigation-store";
 import { useCustomerRows } from "@/hooks/mutations/use-customer-mutations";
-import { useDataTable } from "@/hooks/use-data-table";
+import { useServerDataTable } from "@/hooks/use-data-table";
+import { useUrlSearch } from "@/hooks/use-url-search";
 import { SortableHeader } from "@/components/shared/sortable-header";
 import { TablePagination } from "@/components/shared/table-pagination";
 import { DataTable } from "@/components/shared/data-table";
+import { CustomersFilters } from "./customers-filters";
 
 interface CustomerRow {
   id: string;
   name: string;
   company: string;
   contact: string;
+  joinedDate: string;
+  joinedDisplay: string;
   inRangeIncome: number;
   inRangeDisplay: string;
   lifetimeIncome: number;
@@ -30,8 +36,23 @@ interface CustomerRow {
 
 const subLineClass = "mt-0.5 text-11 text-ink/60";
 
-export function CustomersTable({ rows, empty }: { rows: CustomerRow[]; empty: boolean }) {
+// The rows are one page from the server; search, sort and page live in the URL.
+export function CustomersTable({
+  rows,
+  total,
+  query,
+  search,
+  empty,
+}: {
+  rows: CustomerRow[];
+  total: number;
+  query: TableQuery;
+  search: string;
+  empty: boolean;
+}) {
   const openDialog = useDialogStore((state) => state.open);
+  const isNavigating = useNavigationStore((state) => state.pendingCount > 0);
+  const { setSearch } = useUrlSearch();
   const { visibleRows, deleteCustomer } = useCustomerRows(rows);
   const columns = useMemo<ColumnDef<CustomerRow>[]>(
     () => [
@@ -49,6 +70,11 @@ export function CustomersTable({ rows, empty }: { rows: CustomerRow[]; empty: bo
         accessorKey: "contact",
         header: ({ header }) => <SortableHeader header={header} title="Contact" />,
         cell: ({ row }) => <span className="text-ink/60">{row.original.contact}</span>,
+      },
+      {
+        accessorKey: "joinedDate",
+        header: ({ header }) => <SortableHeader header={header} title="Joined" />,
+        cell: ({ row }) => <span className="whitespace-nowrap text-ink/60">{row.original.joinedDisplay}</span>,
       },
       {
         accessorKey: "lastDate",
@@ -84,13 +110,25 @@ export function CustomersTable({ rows, empty }: { rows: CustomerRow[]; empty: bo
     ],
     [deleteCustomer, openDialog],
   );
-  const table = useDataTable({ data: visibleRows, columns, initialSorting: [{ id: "lastDate", desc: true }] });
+  const table = useServerDataTable({ data: visibleRows, columns, rowCount: total, query });
+
+  function applySearch(next: string) {
+    const normalized = next.trim();
+    setSearch({ q: normalized || null, page: null });
+  }
 
   return (
-    <Panel>
-      <DataTable table={table} columnClasses={{ inRangeIncome: "text-right", lifetimeIncome: "text-right", actions: "text-right" }} />
-      <TablePagination table={table} />
-      {empty && <div className="px-4 py-6 text-13 text-ink/55">No customers yet. Add one, then pick them when recording income.</div>}
-    </Panel>
+    <div>
+      <CustomersFilters initialSearch={search} onApply={applySearch} isNavigating={isNavigating} />
+      <Panel>
+        <DataTable table={table} columnClasses={{ inRangeIncome: "text-right", lifetimeIncome: "text-right", actions: "text-right" }} />
+        <TablePagination table={table} />
+        {total === 0 && (
+          <div className="px-4 py-6 text-13 text-ink/55">
+            {search || !empty ? "No customers match this search." : "No customers yet. Add one, then pick them when recording income."}
+          </div>
+        )}
+      </Panel>
+    </div>
   );
 }

@@ -25,12 +25,8 @@ export function Sidebar({ userEmail, socialUnreadCount, hasSocialConnection }: {
 
   return (
     <div className="hidden w-59 flex-none flex-col md:flex overflow-y-auto border-r border-line bg-surface py-5">
-      <div className="mb-3.5 flex items-center gap-2.5 border-b border-line px-5 pb-5">
-        <Logo className="size-9" />
-        <div>
-          <div className="font-condensed text-20 font-semibold tracking-[-0.01em]">Meowcha</div>
-          <div className="mt-0.75 text-11 tracking-widest text-accent-500 uppercase">Finance</div>
-        </div>
+      <div className="mb-3.5 flex flex-col items-start gap-1.5 border-b border-line px-5 pb-5">
+        <Logo className="w-36" />
       </div>
       <nav className="flex flex-col gap-4.5 px-2.5">
         {NAV_SECTIONS.map((section) => (

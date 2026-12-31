@@ -35,8 +35,8 @@ export const NAV_SECTIONS: { label: string | null; items: NavItem[] }[] = [
     items: [
       { href: "/orders", label: "Orders", icon: PackageIcon },
       { href: "/transactions", label: "Transactions", icon: ListIcon },
-      { href: "/invoices", label: "Invoices", icon: FileTextIcon },
-      { href: "/budget", label: "Budget", icon: TargetIcon },
+      // { href: "/invoices", label: "Invoices", icon: FileTextIcon },
+      // { href: "/budget", label: "Budget", icon: TargetIcon },
     ],
   },
   {

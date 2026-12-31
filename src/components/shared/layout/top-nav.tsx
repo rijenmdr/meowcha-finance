@@ -18,9 +18,8 @@ export function TopNav({ userEmail }: { userEmail: string }) {
 
   return (
     <div className="flex h-13 flex-none items-center justify-between border-b border-line bg-surface px-4 pt-[env(safe-area-inset-top,0px)] md:justify-end md:px-6">
-      <div className="flex items-center gap-2 md:hidden">
-        <Logo className="size-7" />
-        <span className="font-condensed text-17 font-semibold">Meowcha</span>
+      <div className="flex items-center md:hidden">
+        <Logo className="w-26" />
       </div>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger

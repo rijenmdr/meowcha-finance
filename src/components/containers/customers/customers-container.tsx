@@ -13,7 +13,7 @@ export function CustomersContainer({ data }: { data: CustomersPageData }) {
         <StatCard label="Unlinked income" value={data.unlinkedIncomeDisplay} />
         <StatCard label="Top customer" value={data.topCustomerDisplay} />
       </div>
-      <CustomersTable rows={data.rows} empty={data.customersEmpty} />
+      <CustomersTable rows={data.rows} total={data.total} query={data.query} search={data.search} empty={data.customersEmpty} />
     </div>
   );
 }

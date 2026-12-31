@@ -3,6 +3,8 @@
 -- service role key (see src/lib/supabase.ts), so RLS stays enabled with
 -- no policies: the service role bypasses it, everyone else is denied.
 
+create extension if not exists pg_trgm;
+
 -- Every relationship is by id. Databases created before that (when rows
 -- stored category/client names) are converted by migrations/001_link_by_id.sql.
 create table if not exists categories (
@@ -70,7 +72,8 @@ create table if not exists customers (
   company text not null default '',
   email text not null default '',
   phone text not null default '',
-  notes text not null default ''
+  notes text not null default '',
+  created_at timestamptz not null default now()
 );
 
 create table if not exists transactions (
@@ -1103,6 +1106,17 @@ create index if not exists orders_order_date_idx on orders (order_date);
 create index if not exists orders_customer_id_idx on orders (customer_id);
 create index if not exists order_items_variant_id_idx on order_items (variant_id);
 
+-- Trigram indexes for the pickers' leading-wildcard ILIKE searches.
+create index if not exists customers_name_trgm_idx on customers using gin (name gin_trgm_ops);
+create index if not exists customers_company_trgm_idx on customers using gin (company gin_trgm_ops);
+create index if not exists customers_phone_trgm_idx on customers using gin (phone gin_trgm_ops);
+create index if not exists products_name_trgm_idx on products using gin (name gin_trgm_ops);
+create index if not exists product_variants_options_trgm_idx
+  on product_variants using gin ((jsonb_path_query_array(options, '$.*')::text) gin_trgm_ops);
+create index if not exists orders_order_number_trgm_idx on orders using gin (order_number gin_trgm_ops);
+create index if not exists orders_processing_order_date_idx
+  on orders (order_date desc, order_number desc) where order_status = 'processing';
+
 -- Every transaction with the amount the reports count. A delivery charge
 -- collected for an outside provider isn't income, so once the order is
 -- delivered it comes off the order's earliest payments first (until then the
@@ -1412,24 +1426,36 @@ create or replace function search_parent_orders(p_search text, p_limit integer, 
 language sql stable security invoker
 set search_path = public
 as $$
-  with f as (
+  with q as (
+    select nullif(trim(p_search), '') as term
+  ),
+  f as (
     select
       o.id, o.order_number, o.order_date, o.customer_id, cu.name as customer_name,
       o.delivery_charge, o.delivery_location, o.delivery_provider_id, o.payment_method_id, o.note,
       -- The whole advance: the order's own plus its open linked requests' shares.
-      (
-        select sum(t.amount)
-        from transactions t
-        join orders c on c.id = t.order_id
-        where t.is_advance and (c.id = o.id or (c.parent_order_id = o.id and c.order_status = 'requested'))
+      nullif(
+        coalesce((
+          select sum(t.amount)
+          from transactions t
+          where t.order_id = o.id and t.is_advance
+        ), 0)
+        + coalesce((
+          select sum(t.amount)
+          from orders c
+          join transactions t on t.order_id = c.id and t.is_advance
+          where c.parent_order_id = o.id and c.order_status = 'requested'
+        ), 0),
+        0
       ) as advance_amount
     from orders o
     join customers cu on cu.id = o.customer_id
+    cross join q
     where o.order_status = 'processing'
       and (
-        nullif(trim(p_search), '') is null
-        or o.order_number ilike '%' || trim(p_search) || '%'
-        or cu.name ilike '%' || trim(p_search) || '%'
+        q.term is null
+        or o.order_number ilike '%' || q.term || '%'
+        or cu.name ilike '%' || q.term || '%'
       )
   )
   select jsonb_build_object(
@@ -1464,14 +1490,18 @@ create or replace function search_customers(p_search text, p_limit integer, p_of
 language sql stable security invoker
 set search_path = public
 as $$
+  with q as (
+    select nullif(trim(p_search), '') as term
+  )
   select coalesce(jsonb_agg(to_jsonb(r) order by r.name, r.id), '[]'::jsonb)
   from (
     select c.id, c.name, c.company
     from customers c
-    where nullif(trim(p_search), '') is null
-      or c.name ilike '%' || trim(p_search) || '%'
-      or c.company ilike '%' || trim(p_search) || '%'
-      or c.phone ilike '%' || trim(p_search) || '%'
+    cross join q
+    where q.term is null
+      or c.name ilike '%' || q.term || '%'
+      or c.company ilike '%' || q.term || '%'
+      or c.phone ilike '%' || q.term || '%'
     order by c.name, c.id
     limit p_limit offset p_offset
   ) r
@@ -1485,19 +1515,21 @@ create or replace function search_variants(
 language sql stable security invoker
 set search_path = public
 as $$
+  with q as (
+    select nullif(trim(p_search), '') as term
+  )
   select coalesce(jsonb_agg(to_jsonb(r) order by r.name, r.id), '[]'::jsonb)
   from (
     select v.id, p.name, p.option_names, v.options, v.price, v.quantity
     from product_variants v
     join products p on p.id = v.product_id
+    cross join q
     where (not p_out_of_stock_only or v.quantity = 0)
       and not (v.id = any(coalesce(p_exclude_ids, '{}')))
       and (
-        nullif(trim(p_search), '') is null
-        or p.name ilike '%' || trim(p_search) || '%'
-        or exists (
-          select 1 from jsonb_each_text(v.options) o where o.value ilike '%' || trim(p_search) || '%'
-        )
+        q.term is null
+        or p.name ilike '%' || q.term || '%'
+        or jsonb_path_query_array(v.options, '$.*')::text ilike '%' || q.term || '%'
       )
     order by p.name, v.id
     limit p_limit offset p_offset
@@ -1534,6 +1566,88 @@ as $$
         where r.type = 'income' and r.customer_id is not null
         group by r.customer_id
       ) s on s.customer_id = c.id
+    ), '[]'::jsonb)
+  )
+$$;
+
+-- Customers page: one page of customers with their in-range and lifetime
+-- income, filtered by name, company, email or phone. Counts and income totals
+-- cover every customer so the stat cards stay stable while searching.
+create or replace function list_customers(
+  p_start date, p_end date, p_search text,
+  p_sort text, p_desc boolean, p_limit integer, p_offset integer
+) returns jsonb
+language sql stable security invoker
+set search_path = public
+as $$
+  with s as (
+    select
+      r.customer_id,
+      sum(r.report_amount) filter (where r.date between p_start and p_end) as in_range,
+      sum(r.report_amount) as lifetime,
+      count(*) as payment_count,
+      max(r.date) as last_date
+    from report_transactions r
+    where r.type = 'income' and r.customer_id is not null
+    group by r.customer_id
+  ),
+  all_rows as (
+    select
+      c.id, c.name, c.company, c.email, c.phone, c.notes,
+      to_char(c.created_at at time zone 'Asia/Kathmandu', 'YYYY-MM-DD') as joined_date,
+      coalesce(s.in_range, 0) as in_range,
+      coalesce(s.lifetime, 0) as lifetime,
+      coalesce(s.payment_count, 0) as payment_count,
+      s.last_date,
+      (select count(*) from orders o where o.customer_id = c.id) as order_count
+    from customers c
+    left join s on s.customer_id = c.id
+  ),
+  f as (
+    select *
+    from all_rows
+    where nullif(trim(p_search), '') is null
+      or name ilike '%' || trim(p_search) || '%'
+      or company ilike '%' || trim(p_search) || '%'
+      or email ilike '%' || trim(p_search) || '%'
+      or phone ilike '%' || trim(p_search) || '%'
+  ),
+  ranked as (
+    select f.*, row_number() over (order by
+      case when p_sort = 'name' and not p_desc then f.name end asc,
+      case when p_sort = 'name' and p_desc then f.name end desc,
+      case when p_sort = 'contact' and not p_desc then f.email end asc nulls last,
+      case when p_sort = 'contact' and not p_desc then f.phone end asc nulls last,
+      case when p_sort = 'contact' and p_desc then f.email end desc nulls last,
+      case when p_sort = 'contact' and p_desc then f.phone end desc nulls last,
+      case when p_sort = 'joinedDate' and not p_desc then f.joined_date end asc,
+      case when p_sort = 'joinedDate' and p_desc then f.joined_date end desc,
+      case when p_sort = 'lastDate' and not p_desc then f.last_date end asc nulls last,
+      case when p_sort = 'lastDate' and p_desc then f.last_date end desc nulls last,
+      case when p_sort = 'inRangeIncome' and not p_desc then f.in_range end asc,
+      case when p_sort = 'inRangeIncome' and p_desc then f.in_range end desc,
+      case when p_sort = 'lifetimeIncome' and not p_desc then f.lifetime end asc,
+      case when p_sort = 'lifetimeIncome' and p_desc then f.lifetime end desc,
+      f.name asc, f.id asc
+    ) as rn
+    from f
+  )
+  select jsonb_build_object(
+    'total', (select count(*) from f),
+    'customer_count', (select count(*) from all_rows),
+    'income', coalesce((select sum(r.report_amount) from report_transactions r
+      where r.type = 'income' and r.date between p_start and p_end), 0),
+    'linked_income', coalesce((select sum(a.in_range) from all_rows a where a.in_range > 0), 0),
+    'top_customer', (
+      select a.name from all_rows a
+      where a.in_range > 0
+      order by a.in_range desc, a.name asc
+      limit 1
+    ),
+    'rows', coalesce((
+      select jsonb_agg(to_jsonb(r) - 'rn' order by r.rn)
+      from ranked r
+      where r.rn > p_offset and r.rn <= p_offset + p_limit
     ), '[]'::jsonb)
   )
 $$;
@@ -1707,6 +1821,7 @@ revoke execute on function search_customers(text, integer, integer) from public,
 revoke execute on function search_variants(text, boolean, text[], integer, integer) from public, anon, authenticated;
 revoke execute on function budget_summary(date, date) from public, anon, authenticated;
 revoke execute on function customer_summary(date, date) from public, anon, authenticated;
+revoke execute on function list_customers(date, date, text, text, boolean, integer, integer) from public, anon, authenticated;
 revoke execute on function category_summary() from public, anon, authenticated;
 revoke execute on function channel_summary() from public, anon, authenticated;
 revoke execute on function source_summary(date, date) from public, anon, authenticated;
@@ -1724,6 +1839,7 @@ grant execute on function search_customers(text, integer, integer) to service_ro
 grant execute on function search_variants(text, boolean, text[], integer, integer) to service_role;
 grant execute on function budget_summary(date, date) to service_role;
 grant execute on function customer_summary(date, date) to service_role;
+grant execute on function list_customers(date, date, text, text, boolean, integer, integer) to service_role;
 grant execute on function category_summary() to service_role;
 grant execute on function channel_summary() to service_role;
 grant execute on function source_summary(date, date) to service_role;
