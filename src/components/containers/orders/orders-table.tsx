@@ -36,7 +36,7 @@ export function OrdersTable({
   const { setSearch } = useUrlSearch();
   const isNavigating = useNavigationStore((state) => state.pendingCount > 0);
   const openDialog = useDialogStore((state) => state.open);
-  const { visibleRows, cancelOrder, deleteOrder, mergeRequest, advanceOrderStatus, bookPathao } = useOrderRows(rows);
+  const { visibleRows, pendingActions, cancelOrder, deleteOrder, mergeRequest, advanceOrderStatus, bookPathao, syncPathao } = useOrderRows(rows);
 
   // The editor page picks request, order or read-only mode from the order's status.
   const openEditOrder = useCallback((id: string) => router.push(withDateFilter(`/orders/${id}`)), [router]);
@@ -61,10 +61,13 @@ export function OrdersTable({
         deleteOrder,
         mergeRequest,
         bookPathao,
+        syncPathao,
         openLinkPathao,
+        pendingActions,
       }),
     [
       tab,
+      pendingActions,
       advanceOrderStatus,
       bookPathao,
       cancelOrder,
@@ -74,6 +77,7 @@ export function OrdersTable({
       openEditOrder,
       openLinkPathao,
       openRecordPayment,
+      syncPathao,
     ],
   );
   const table = useServerDataTable({ data: visibleRows, columns, rowCount: total, query });

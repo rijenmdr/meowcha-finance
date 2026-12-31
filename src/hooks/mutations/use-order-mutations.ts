@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { NEXT_ORDER_STATUS } from "@/constants/order-status";
 import {
@@ -9,7 +9,7 @@ import {
   saveOrderAction,
   setOrderStatusAction,
 } from "@/lib/actions/order";
-import { linkPathaoConsignmentAction, retryPathaoBookingAction } from "@/lib/actions/pathao";
+import { linkPathaoConsignmentAction, retryPathaoBookingAction, syncPathaoOrderStatusAction } from "@/lib/actions/pathao";
 import { orderStatusCells } from "@/lib/helpers/order-status-cells";
 import { orderTotals } from "@/lib/helpers/order-totals";
 import { fmtMoney, roundMoney } from "@/lib/utils/format-money";
@@ -23,6 +23,7 @@ import type {
   Order,
   OrderDraft,
   OrderPayment,
+  OrderRowAction,
   OrderSubmitValues,
   PaymentSubmitValues,
 } from "@/models/order";
@@ -69,6 +70,22 @@ export function useBookPathao() {
   return async function bookPathao(order: BookableOrder) {
     if (await confirmPathaoRetry(order)) await retryPathaoBooking(order.id);
   };
+}
+
+export function useSyncPathaoStatus() {
+  return useCallback(async (order: { id: string; orderNumber: string }) => {
+    try {
+      const result = await syncPathaoOrderStatusAction(order.id);
+      if (!result.ok) {
+        toast.error("Pathao sync failed", { description: result.error, duration: 10_000 });
+        return;
+      }
+      toast.success(`Pathao status synced · ${order.orderNumber}`);
+    } catch (err) {
+      console.error("Failed to sync the Pathao status", err);
+      toast.error("Couldn't sync the Pathao status.");
+    }
+  }, []);
 }
 
 async function submitPathaoLink(consignmentId: string) {
@@ -150,6 +167,35 @@ export function useSubmitPayment() {
 
 export function useOrderRows<T extends { id: string }>(rows: T[]) {
   const { visibleRows, runOptimistic } = useOptimisticRows(rows);
+  const syncPathaoStatus = useSyncPathaoStatus();
+  const [pendingActions, setPendingActions] = useState<ReadonlyMap<string, OrderRowAction>>(() => new Map());
+
+  const clearPending = useCallback((id: string, action: OrderRowAction) => {
+    setPendingActions((current) => {
+      if (current.get(id) !== action) return current;
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const runRowAction = useCallback(
+    (id: string, action: OrderRowAction, op: OptimisticOp, run: () => Promise<void>, failure: string) => {
+      setPendingActions((current) => new Map(current).set(id, action));
+      runOptimistic(
+        op,
+        async () => {
+          try {
+            await run();
+          } finally {
+            clearPending(id, action);
+          }
+        },
+        failure,
+      );
+    },
+    [clearPending, runOptimistic],
+  );
 
   const cancelOrder = useCallback(
     async (row: CancellableRow) => {
@@ -175,9 +221,9 @@ export function useOrderRows<T extends { id: string }>(rows: T[]) {
       const op: OptimisticOp = row.isRequest
         ? { kind: "hide", id: row.id }
         : { kind: "patch", id: row.id, patch: { ...orderStatusCells("cancelled"), canEdit: false, canRecordPayment: false } };
-      runOptimistic(op, () => cancelOrderAction(row.id), "Failed to cancel order");
+      runRowAction(row.id, "cancel", op, () => cancelOrderAction(row.id), "Failed to cancel order");
     },
-    [runOptimistic],
+    [runRowAction],
   );
 
   const deleteOrder = useCallback(
@@ -193,9 +239,9 @@ export function useOrderRows<T extends { id: string }>(rows: T[]) {
       const note =
         [paymentNote, linkedRequestsNote(row.pendingRequestNumbers, "deleted"), pathaoNote(row.pathao)].filter(Boolean).join(" ") || undefined;
       if (!(await confirm({ title: `Delete order ${row.orderNumber}?`, description: note, confirmLabel: "Delete", destructive: true }))) return;
-      runOptimistic({ kind: "hide", id: row.id }, () => deleteOrderAction(row.id), "Failed to delete order");
+      runRowAction(row.id, "delete", { kind: "hide", id: row.id }, () => deleteOrderAction(row.id), "Failed to delete order");
     },
-    [runOptimistic],
+    [runRowAction],
   );
 
   // The request leaves the Requests tab; its items join the order as made-to-order lines.
@@ -208,7 +254,9 @@ export function useOrderRows<T extends { id: string }>(rows: T[]) {
         confirmLabel: "Merge",
       });
       if (!confirmed) return;
-      runOptimistic(
+      runRowAction(
+        row.id,
+        "merge",
         { kind: "hide", id: row.id },
         async () => {
           await mergeRequestAction(row.id);
@@ -216,32 +264,52 @@ export function useOrderRows<T extends { id: string }>(rows: T[]) {
         "Failed to merge request",
       );
     },
-    [runOptimistic],
+    [runRowAction],
   );
 
   const advanceOrderStatus = useCallback(
     (row: { id: string; orderStatus: OrderStatus }) => {
       const next = NEXT_ORDER_STATUS[row.orderStatus];
       if (!next) return;
-      runOptimistic(
+      runRowAction(
+        row.id,
+        "advance",
         { kind: "patch", id: row.id, patch: orderStatusCells(next.status) },
         async () => notifyPathaoBooking(await setOrderStatusAction(row.id, next.status)),
         "Failed to update order status",
       );
     },
-    [runOptimistic],
+    [runRowAction],
   );
 
   const bookPathao = useCallback(
     async (row: BookableOrder) => {
       if (!(await confirmPathaoRetry(row))) return;
       const booking: PathaoState = { ...row.pathao, canBook: false, unconfirmed: true, failed: false, error: null };
-      runOptimistic({ kind: "patch", id: row.id, patch: { pathao: booking } }, () => retryPathaoBooking(row.id), "Failed to book with Pathao");
+      runRowAction(
+        row.id,
+        "book",
+        { kind: "patch", id: row.id, patch: { pathao: booking } },
+        () => retryPathaoBooking(row.id),
+        "Failed to book with Pathao",
+      );
     },
-    [runOptimistic],
+    [runRowAction],
   );
 
-  return { visibleRows, cancelOrder, deleteOrder, mergeRequest, advanceOrderStatus, bookPathao };
+  const syncPathao = useCallback(
+    async (row: { id: string; orderNumber: string }) => {
+      setPendingActions((current) => new Map(current).set(row.id, "sync"));
+      try {
+        await syncPathaoStatus(row);
+      } finally {
+        clearPending(row.id, "sync");
+      }
+    },
+    [clearPending, syncPathaoStatus],
+  );
+
+  return { visibleRows, pendingActions, cancelOrder, deleteOrder, mergeRequest, advanceOrderStatus, bookPathao, syncPathao };
 }
 
 function pathaoNote({ consignmentId }: Pick<PathaoState, "consignmentId">): string | null {

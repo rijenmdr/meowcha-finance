@@ -33,6 +33,16 @@ export interface PathaoLinkTarget {
   orderNumber: string;
 }
 
+// What GET /v2/orders/{consignment_id}/info reports about a parcel.
+export interface PathaoOrderInfo {
+  consignmentId: string;
+  orderStatus: string | null;
+  orderStatusSlug: string | null;
+  invoiceId: string | null;
+  paymentStatus: string | null;
+  updatedAt: string | null;
+}
+
 // One Pathao webhook event, normalized for apply_pathao_webhook.
 export interface PathaoWebhookUpdate {
   event: string;

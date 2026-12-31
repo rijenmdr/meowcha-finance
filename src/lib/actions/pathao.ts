@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { parcelWeight } from "@/lib/helpers/parcel";
 import { bookPathaoIfDue } from "@/lib/pathao/booking";
 import { defaultItemWeight, fetchAreas, fetchCities, fetchDeliveryFee, fetchZones } from "@/lib/pathao/client";
+import { syncPathaoOrder } from "@/lib/pathao/sync";
 import { getVariantWeights } from "@/lib/queries/product";
 import { requireSession } from "@/lib/supabase/auth";
 import { getSupabase } from "@/lib/supabase/server";
@@ -76,7 +77,7 @@ export async function linkPathaoConsignmentAction(orderId: string, consignmentId
   const db = getSupabase();
   const { data: row, error } = await db
     .from("orders")
-    .select("id, order_status, pathao_consignment_id, delivery_providers (kind)")
+    .select("id, order_number, order_status, pathao_consignment_id, delivery_providers (kind)")
     .eq("id", order)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -98,6 +99,12 @@ export async function linkPathaoConsignmentAction(orderId: string, consignmentId
     .maybeSingle();
   if (duplicateError) throw new Error(duplicateError.message);
   if (duplicate) return { ok: false, error: `Pathao parcel ${consignment} is already linked to order ${duplicate.order_number}.` };
+  try {
+    await syncPathaoOrder(row.order_number, consignment);
+  } catch (err) {
+    console.error(`Pathao status lookup failed for ${consignment}`, err);
+    return { ok: false, error: err instanceof Error ? err.message : "Pathao lookup failed." };
+  }
   const { error: updateError } = await db
     .from("orders")
     .update({
@@ -108,6 +115,34 @@ export async function linkPathaoConsignmentAction(orderId: string, consignmentId
     })
     .eq("id", order);
   if (updateError) throw new Error(updateError.message);
+  refresh();
+  return { ok: true, data: null };
+}
+
+// Pulls the parcel's current Pathao state for an order that is already linked.
+export async function syncPathaoOrderStatusAction(orderId: string): Promise<PathaoResult<null>> {
+  await requireSession();
+  let order: string;
+  try {
+    order = parseId(orderId, "orderId");
+  } catch {
+    return { ok: false, error: "That order no longer exists." };
+  }
+  const db = getSupabase();
+  const { data: row, error } = await db
+    .from("orders")
+    .select("id, order_number, pathao_consignment_id")
+    .eq("id", order)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!row) return { ok: false, error: "That order no longer exists." };
+  if (!row.pathao_consignment_id) return { ok: false, error: "This order isn't linked to a Pathao parcel yet." };
+  try {
+    await syncPathaoOrder(row.order_number, row.pathao_consignment_id);
+  } catch (err) {
+    console.error(`Pathao status sync failed for ${row.order_number}`, err);
+    return { ok: false, error: err instanceof Error ? err.message : "Pathao sync failed." };
+  }
   refresh();
   return { ok: true, data: null };
 }

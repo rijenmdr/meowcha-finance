@@ -37,7 +37,7 @@ export function PathaoLinkDialog() {
           pattern="[A-Za-z0-9_-]+"
           placeholder="e.g. D7A0F2"
         />
-        <FieldDescription>Find it in the Pathao merchant panel. Webhook updates will then match this order.</FieldDescription>
+        <FieldDescription>Find it in the Pathao merchant panel. Its current status is fetched when you link it.</FieldDescription>
       </Field>
     </DialogOverlay>
   );

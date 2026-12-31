@@ -1,6 +1,6 @@
 import type { OrderStatus } from "@/enums/order-status";
 import type { PathaoDeliveryStatus } from "@/enums/pathao-delivery-status";
-import type { PathaoWebhookUpdate } from "@/models/pathao";
+import type { PathaoOrderInfo, PathaoWebhookUpdate } from "@/models/pathao";
 import { dateInNepal } from "@/lib/utils/date-math";
 
 export type ParsedPathaoWebhook =
@@ -32,20 +32,32 @@ const EVENT_DELIVERY_STATUS: Record<string, PathaoDeliveryStatus> = {
   "order.returned-to-merchant": "returned",
 };
 
+// Matches both webhook slugs (e.g. order.in-transit) and the display labels
+// /v2/orders/{id}/info returns (e.g. "On the Way To Delivery Hub").
 const SLUG_DELIVERY_STATUS: Record<string, PathaoDeliveryStatus> = {
+  pending: "created",
   created: "created",
+  "order-created": "created",
   "pickup-requested": "created",
+  "new-order-pickup-requested": "created",
   "assigned-for-pickup": "created",
   picked: "picked_up",
   "picked-up": "picked_up",
+  "received-at-pickup-hub": "picked_up",
   "pickup-failed": "on_hold",
   "delivery-failed": "on_hold",
   "on-hold": "on_hold",
+  hold: "on_hold",
   "pickup-cancelled": "cancelled",
   cancelled: "cancelled",
+  canceled: "cancelled",
   "at-the-sorting-hub": "in_transit",
   "in-transit": "in_transit",
+  "on-the-way-to-delivery-hub": "in_transit",
+  "on-the-way-to-central-processing": "in_transit",
+  "on-the-way-to-sorting-hub": "in_transit",
   "received-at-last-mile-hub": "in_transit",
+  "ready-for-delivery": "in_transit",
   "assigned-for-delivery": "out_for_delivery",
   "out-for-delivery": "out_for_delivery",
   delivered: "delivered",
@@ -55,6 +67,7 @@ const SLUG_DELIVERY_STATUS: Record<string, PathaoDeliveryStatus> = {
   "return-in-transit": "returning",
   "paid-return": "returning",
   returning: "returning",
+  return: "returning",
   exchanged: "returning",
   returned: "returning",
   "returned-to-merchant": "returned",
@@ -88,18 +101,23 @@ function eventDate(value: unknown): Date | null {
   if (typeof value !== "string" || !value.trim()) return null;
   const raw = value.trim();
   if (/^\d+$/.test(raw)) return eventDate(Number(raw));
-  const date = new Date(raw);
+  // Pathao's MySQL timestamps are Bangladesh local time with no offset.
+  const date = new Date(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(raw) ? `${raw.replace(" ", "T")}+06:00` : raw);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function deliveryStatusFromText(value: unknown): PathaoDeliveryStatus | null {
+  return SLUG_DELIVERY_STATUS[slug(value) ?? ""] ?? null;
 }
 
 function deliveryStatusFor(eventName: string, payload: Record<string, unknown>): PathaoDeliveryStatus | null {
   if (eventName === "order.paid") return null;
-  if (eventName === "order.updated") return SLUG_DELIVERY_STATUS[slug(payload.order_status ?? payload.status) ?? ""] ?? null;
+  if (eventName === "order.updated") return deliveryStatusFromText(payload.order_status ?? payload.status);
   return EVENT_DELIVERY_STATUS[eventName] ?? null;
 }
 
 function appStatusFor(status: PathaoDeliveryStatus | null): OrderStatus | null {
-  if (status === "out_for_delivery") return "out_for_delivery";
+  if (status === "in_transit" || status === "out_for_delivery") return "out_for_delivery";
   if (status === "delivered" || status === "partial") return "delivered";
   if (status === "cancelled") return "cancelled";
   return null;
@@ -165,4 +183,24 @@ export function parsePathaoWebhook(raw: string): ParsedPathaoWebhook | null {
     paymentDate: dateInNepal(eventAt),
   };
   return { kind: "event", update };
+}
+
+// Turns a status lookup into the same normalized update webhook events use.
+export function pathaoOrderUpdate(info: PathaoOrderInfo, orderNumber: string | null): PathaoWebhookUpdate {
+  const deliveryStatus = deliveryStatusFromText(info.orderStatusSlug) ?? deliveryStatusFromText(info.orderStatus);
+  const eventAt = eventDate(info.updatedAt) ?? new Date();
+  return {
+    event: "order.sync",
+    consignmentId: info.consignmentId,
+    orderNumber,
+    deliveryStatus,
+    appStatus: appStatusFor(deliveryStatus),
+    deliveryFee: null,
+    collectedAmount: null,
+    invoiceId: info.invoiceId,
+    paid: false,
+    collectCod: false,
+    eventAt: eventAt.toISOString(),
+    paymentDate: dateInNepal(eventAt),
+  };
 }

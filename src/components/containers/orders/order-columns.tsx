@@ -3,13 +3,14 @@ import { SortableHeader } from "@/components/shared/sortable-header";
 import { ORDER_STATUS_CLASSES } from "@/constants/order-status";
 import { cn } from "@/lib/utils/cn";
 import type { OrdersTab } from "@/enums/orders-tab";
-import type { CancellableRow, OrderRow, PaymentTarget } from "@/models/order";
+import type { CancellableRow, OrderRow, OrderRowAction, PaymentTarget } from "@/models/order";
 import type { PathaoLinkTarget } from "@/models/pathao";
 import { OrderPathaoCell } from "./order-pathao-cell";
 import { OrderRowActions } from "./order-row-actions";
 import { RequestRowActions } from "./request-row-actions";
 
 export interface OrderRowHandlers {
+  pendingActions: ReadonlyMap<string, OrderRowAction>;
   openEditOrder: (id: string) => void;
   openConvertRequest: (id: string) => void;
   openRecordPayment: (target: PaymentTarget) => void;
@@ -18,6 +19,7 @@ export interface OrderRowHandlers {
   deleteOrder: (row: OrderRow) => void;
   mergeRequest: (row: OrderRow) => void;
   bookPathao: (row: OrderRow) => void;
+  syncPathao: (row: OrderRow) => void;
   openLinkPathao: (target: PathaoLinkTarget) => void;
 }
 
@@ -137,8 +139,10 @@ function orderColumns(handlers: OrderRowHandlers): ColumnDef<OrderRow>[] {
           <span className={cn(pillClass, row.original.paymentStatusClass)}>{row.original.paymentStatus}</span>
           <OrderPathaoCell
             pathao={row.original.pathao}
+            pendingAction={handlers.pendingActions.get(row.original.id) ?? null}
             onBook={() => handlers.bookPathao(row.original)}
             onLink={() => handlers.openLinkPathao({ orderId: row.original.id, orderNumber: row.original.orderNumber })}
+            onSync={() => handlers.syncPathao(row.original)}
           />
         </div>
       ),

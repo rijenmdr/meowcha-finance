@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import { Panel } from "@/components/shared/panel";
-import { useBookPathao } from "@/hooks/mutations/use-order-mutations";
+import { useBookPathao, useSyncPathaoStatus } from "@/hooks/mutations/use-order-mutations";
 import { fmtDate } from "@/lib/utils/format-date";
 import { fmtMoney } from "@/lib/utils/format-money";
 import { dateInNepal } from "@/lib/utils/date-math";
@@ -13,11 +13,15 @@ import { OrderPathaoCell } from "./order-pathao-cell";
 // The saved order's booking. Retrying sends what's saved, not unsaved edits.
 export function OrderPathaoStatus({ order }: { order: Order }) {
   const bookPathao = useBookPathao();
+  const syncPathao = useSyncPathaoStatus();
   const openDialog = useDialogStore((state) => state.open);
-  const [pending, startTransition] = useTransition();
+  const [bookPending, startBook] = useTransition();
+  const [syncPending, startSync] = useTransition();
   const { pathao } = order;
   if (!pathao.consignmentId && !pathao.canBook && !pathao.unconfirmed && !pathao.canLink) return null;
-  const shown = pending ? { ...pathao, canBook: false, unconfirmed: true, failed: false } : pathao;
+  const pending = bookPending || syncPending;
+  const pendingAction = bookPending ? "book" : syncPending ? "sync" : null;
+  const shown = bookPending ? { ...pathao, canBook: false, unconfirmed: true, failed: false } : pathao;
 
   function openLinkDialog() {
     openDialog("pathaoLink", { editId: order.id, pathaoLinkTarget: { orderId: order.id, orderNumber: order.orderNumber } });
@@ -30,7 +34,13 @@ export function OrderPathaoStatus({ order }: { order: Order }) {
   return (
     <Panel className="p-6">
       <div className="mb-2 font-condensed text-20 font-semibold">Pathao</div>
-      <OrderPathaoCell pathao={shown} onBook={() => startTransition(() => bookPathao(order))} onLink={openLinkDialog} />
+      <OrderPathaoCell
+        pathao={shown}
+        pendingAction={pendingAction}
+        onBook={() => startBook(() => bookPathao(order))}
+        onLink={openLinkDialog}
+        onSync={() => startSync(() => syncPathao(order))}
+      />
       {!pending && pathao.error && <div className="mt-2 text-13 text-error">{pathao.error}</div>}
       {pathao.deliveryFee !== null && <div className="mt-1 text-13 text-ink/60">Fee {fmtMoney(pathao.deliveryFee)}</div>}
       {pathao.collectedAmount !== null && <div className="mt-1 text-13 text-ink/60">Collected {fmtMoney(pathao.collectedAmount)}</div>}

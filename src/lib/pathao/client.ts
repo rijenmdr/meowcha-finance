@@ -1,6 +1,6 @@
 import "server-only";
 import { MIN_PARCEL_WEIGHT_KG, PATHAO_DELIVERY_TYPE_NORMAL, PATHAO_ITEM_TYPE_PARCEL } from "@/constants/pathao";
-import type { PathaoLocation } from "@/models/pathao";
+import type { PathaoLocation, PathaoOrderInfo } from "@/models/pathao";
 import { networkReason, PathaoError } from "./error";
 import { getPathaoToken } from "./token";
 
@@ -105,6 +105,35 @@ export async function fetchDeliveryFee(cityId: number, zoneId: number, weightKg:
   const fee = Number(data?.final_price ?? data?.price);
   if (!Number.isFinite(fee)) throw new PathaoError("Pathao sent no price.");
   return fee;
+}
+
+function optionalText(value: unknown): string | null {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+}
+
+export async function fetchPathaoOrderInfo(consignmentId: string): Promise<PathaoOrderInfo> {
+  const data = (await request(`/v2/orders/${encodeURIComponent(consignmentId)}/info`)) as
+    | {
+        consignment_id?: unknown;
+        order_status?: unknown;
+        order_status_slug?: unknown;
+        invoice_id?: unknown;
+        payment_status?: unknown;
+        updated_at?: unknown;
+      }
+    | undefined;
+  if (!data) throw new PathaoError("Pathao sent no order info.");
+  return {
+    consignmentId: optionalText(data.consignment_id) ?? consignmentId,
+    orderStatus: optionalText(data.order_status),
+    orderStatusSlug: optionalText(data.order_status_slug),
+    invoiceId: optionalText(data.invoice_id),
+    paymentStatus: optionalText(data.payment_status),
+    updatedAt: optionalText(data.updated_at),
+  };
 }
 
 export async function createPathaoOrder(parcel: PathaoParcel): Promise<{ consignmentId: string; deliveryFee: number | null }> {

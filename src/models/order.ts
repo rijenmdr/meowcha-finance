@@ -125,6 +125,9 @@ export interface OrderSubmitValues {
   advance: PaymentSubmitValues | null;
 }
 
+// In-flight quick actions on the Orders table, shown as loading on the row.
+export type OrderRowAction = "advance" | "cancel" | "delete" | "merge" | "book" | "sync";
+
 // What cancelling needs from an Orders table row, for the prompt.
 export interface CancellableRow {
   id: string;

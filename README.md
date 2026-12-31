@@ -65,7 +65,7 @@ PATHAO_WEBHOOK_SECRET=
 
 Set the Pathao webhook URL to `https://your-domain.example/api/pathao/webhook` and set `PATHAO_WEBHOOK_SECRET` to the secret configured for that webhook. Pathao sends the secret in `X-PATHAO-Signature`, and the endpoint replies with the merchant integration secret header Pathao expects. Delivery events update the order's Pathao delivery status and progress orders to `out_for_delivery` and `delivered`; delivered and partial-delivery events record `collected_amount` as one idempotent COD income payment linked to the order (capped at the balance due, using the `Order Sales` category and a `Pathao` income channel when one exists). `order.paid` stores the Pathao invoice id and paid time without adding revenue.
 
-An order with the Pathao delivery provider and no consignment ID can be linked to an existing Pathao parcel from the Orders table or the order editor with its consignment ID; this only records the link, without creating a new parcel, and later webhook events update it normally.
+An order with the Pathao delivery provider and no consignment ID can be linked to an existing Pathao parcel from the Orders table or the order editor with its consignment ID; this records the link without creating a new parcel and fetches the parcel's current Pathao status. Linked orders also have a Sync button that pulls the latest Pathao status again, which recovers from missed webhooks.
 
 ## Learn More
 
