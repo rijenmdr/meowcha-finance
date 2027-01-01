@@ -1,8 +1,10 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { scheduleNotificationPush } from "@/lib/notifications/push";
 import { bookPathaoIfDue } from "@/lib/pathao/booking";
 import { requireSession } from "@/lib/supabase/auth";
+import { ensureDeviceId } from "@/lib/supabase/device";
 import { getSupabase } from "@/lib/supabase/server";
 import { id as parseId } from "@/lib/validators/shared";
 import { searchParentOrders } from "@/lib/queries/order";
@@ -37,8 +39,9 @@ export async function saveOrderAction(
   const order = parseOrder(input);
   const advancePayment = advance === null ? null : parseOrderPayment(advance);
   const request = linkedRequest === null ? null : parseLinkedRequest(linkedRequest);
+  const deviceId = await ensureDeviceId();
   // An RPC rather than two upserts, so the order and its items save atomically.
-  const { error } = await getSupabase().rpc("save_order", {
+  const { error } = await getSupabase(deviceId).rpc("save_order", {
     p_order: {
       id: order.id,
       customer_id: order.customerId,
@@ -65,8 +68,9 @@ export async function saveOrderAction(
     p_request: request && { id: request.id, items: itemRows(request.items) },
   });
   if (error) throw new Error(error.message);
-  const booking = order.status === "ready_for_delivery" ? await bookPathaoIfDue(order.id) : null;
+  const booking = order.status === "ready_for_delivery" ? await bookPathaoIfDue(order.id, { deviceId }) : null;
   refresh();
+  scheduleNotificationPush();
   return booking;
 }
 
@@ -120,9 +124,11 @@ export async function deleteOrderAction(id: string): Promise<void> {
 // transaction. Its payments stay linked as income.
 export async function cancelOrderAction(id: string): Promise<void> {
   await requireSession();
-  const { error } = await getSupabase().rpc("cancel_order", { p_id: parseId(id) });
+  const deviceId = await ensureDeviceId();
+  const { error } = await getSupabase(deviceId).rpc("cancel_order", { p_id: parseId(id) });
   if (error) throw new Error(error.message);
   refresh();
+  scheduleNotificationPush();
 }
 
 // The Orders table's one-click status step. Only the status changes, so the
@@ -132,9 +138,11 @@ export async function setOrderStatusAction(id: string, status: OrderStatus): Pro
   await requireSession();
   const orderId = parseId(id);
   const next = parseOrderStatus(status);
-  const { error } = await getSupabase().from("orders").update({ order_status: next }).eq("id", orderId);
+  const deviceId = await ensureDeviceId();
+  const { error } = await getSupabase(deviceId).from("orders").update({ order_status: next }).eq("id", orderId);
   if (error) throw new Error(error.message);
-  const booking = next === "ready_for_delivery" ? await bookPathaoIfDue(orderId) : null;
+  const booking = next === "ready_for_delivery" ? await bookPathaoIfDue(orderId, { deviceId }) : null;
   refresh();
+  scheduleNotificationPush();
   return booking;
 }

@@ -1,7 +1,9 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { scheduleNotificationPush } from "@/lib/notifications/push";
 import { requireSession } from "@/lib/supabase/auth";
+import { ensureDeviceId } from "@/lib/supabase/device";
 import { getSupabase } from "@/lib/supabase/server";
 import { id as parseId } from "@/lib/validators/shared";
 import { parseCustomer } from "@/lib/validators/customer";
@@ -28,9 +30,11 @@ export async function getCustomerContactAction(id: string): Promise<{ name: stri
 export async function saveCustomerAction(input: Customer): Promise<void> {
   await requireSession();
   const customer = parseCustomer(input);
-  const { error } = await getSupabase().from("customers").upsert(customer);
+  const deviceId = await ensureDeviceId();
+  const { error } = await getSupabase(deviceId).from("customers").upsert(customer);
   if (error) throw new Error(error.message);
   refresh();
+  scheduleNotificationPush();
 }
 
 export async function deleteCustomerAction(id: string): Promise<void> {

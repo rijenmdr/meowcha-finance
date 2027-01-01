@@ -2,11 +2,13 @@
 
 import { refresh } from "next/cache";
 import { parcelWeight } from "@/lib/helpers/parcel";
+import { scheduleNotificationPush } from "@/lib/notifications/push";
 import { bookPathaoIfDue } from "@/lib/pathao/booking";
 import { defaultItemWeight, fetchAreas, fetchCities, fetchDeliveryFee, fetchZones } from "@/lib/pathao/client";
 import { syncPathaoOrder } from "@/lib/pathao/sync";
 import { getVariantWeights } from "@/lib/queries/product";
 import { requireSession } from "@/lib/supabase/auth";
+import { ensureDeviceId } from "@/lib/supabase/device";
 import { getSupabase } from "@/lib/supabase/server";
 import { parsePathaoConsignment, parsePathaoId, parsePathaoQuote } from "@/lib/validators/pathao";
 import { id as parseId } from "@/lib/validators/shared";
@@ -57,8 +59,10 @@ export async function quotePathaoFeeAction(input: PathaoQuoteInput): Promise<Pat
 // The Retry button on a failed or unconfirmed booking.
 export async function retryPathaoBookingAction(orderId: string): Promise<PathaoBookingResult | null> {
   await requireSession();
-  const result = await bookPathaoIfDue(parseId(orderId, "orderId"), { retry: true });
+  const deviceId = await ensureDeviceId();
+  const result = await bookPathaoIfDue(parseId(orderId, "orderId"), { retry: true, deviceId });
   refresh();
+  scheduleNotificationPush();
   return result;
 }
 
@@ -74,7 +78,8 @@ export async function linkPathaoConsignmentAction(orderId: string, consignmentId
   } catch {
     return { ok: false, error: "Enter a valid Pathao consignment ID." };
   }
-  const db = getSupabase();
+  const deviceId = await ensureDeviceId();
+  const db = getSupabase(deviceId);
   const { data: row, error } = await db
     .from("orders")
     .select("id, order_number, order_status, pathao_consignment_id, delivery_providers (kind)")
@@ -100,7 +105,7 @@ export async function linkPathaoConsignmentAction(orderId: string, consignmentId
   if (duplicateError) throw new Error(duplicateError.message);
   if (duplicate) return { ok: false, error: `Pathao parcel ${consignment} is already linked to order ${duplicate.order_number}.` };
   try {
-    await syncPathaoOrder(row.order_number, consignment);
+    await syncPathaoOrder(row.order_number, consignment, deviceId);
   } catch (err) {
     console.error(`Pathao status lookup failed for ${consignment}`, err);
     return { ok: false, error: err instanceof Error ? err.message : "Pathao lookup failed." };
@@ -116,6 +121,7 @@ export async function linkPathaoConsignmentAction(orderId: string, consignmentId
     .eq("id", order);
   if (updateError) throw new Error(updateError.message);
   refresh();
+  scheduleNotificationPush();
   return { ok: true, data: null };
 }
 
@@ -128,7 +134,8 @@ export async function syncPathaoOrderStatusAction(orderId: string): Promise<Path
   } catch {
     return { ok: false, error: "That order no longer exists." };
   }
-  const db = getSupabase();
+  const deviceId = await ensureDeviceId();
+  const db = getSupabase(deviceId);
   const { data: row, error } = await db
     .from("orders")
     .select("id, order_number, pathao_consignment_id")
@@ -138,11 +145,12 @@ export async function syncPathaoOrderStatusAction(orderId: string): Promise<Path
   if (!row) return { ok: false, error: "That order no longer exists." };
   if (!row.pathao_consignment_id) return { ok: false, error: "This order isn't linked to a Pathao parcel yet." };
   try {
-    await syncPathaoOrder(row.order_number, row.pathao_consignment_id);
+    await syncPathaoOrder(row.order_number, row.pathao_consignment_id, deviceId);
   } catch (err) {
     console.error(`Pathao status sync failed for ${row.order_number}`, err);
     return { ok: false, error: err instanceof Error ? err.message : "Pathao sync failed." };
   }
   refresh();
+  scheduleNotificationPush();
   return { ok: true, data: null };
 }

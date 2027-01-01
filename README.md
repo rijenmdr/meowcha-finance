@@ -67,6 +67,28 @@ Set the Pathao webhook URL to `https://your-domain.example/api/pathao/webhook` a
 
 An order with the Pathao delivery provider and no consignment ID can be linked to an existing Pathao parcel from the Orders table or the order editor with its consignment ID; this records the link without creating a new parcel and fetches the parcel's current Pathao status. Linked orders also have a Sync button that pulls the latest Pathao status again, which recovers from missed webhooks.
 
+## Notifications and Web Push
+
+In-app notifications are recorded in Postgres for new customers, new orders, order status changes, Pathao delivery updates and Pathao booking failures. They appear in the top-bar bell and on `/notifications`. Browser/device push is optional and configured from `/settings`.
+
+Run `supabase/migrations/037_notifications.sql` in the Supabase SQL editor before using notifications.
+
+Generate a VAPID key pair once and set these variables in `.env.local` (and in production):
+
+```bash
+npx web-push generate-vapid-keys
+```
+
+```env
+NEXT_PUBLIC_VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
+VAPID_SUBJECT=mailto:you@example.com
+```
+
+`NEXT_PUBLIC_VAPID_PUBLIC_KEY` is exposed to the browser and must be set at build time. Keep `VAPID_PRIVATE_KEY` server-only and never commit either key. `VAPID_SUBJECT` is optional and defaults to `mailto:$ADMIN_EMAIL` when unset. Without the keys the in-app feed still works; push dispatch logs a configuration error and skips sending.
+
+Web Push requires HTTPS (localhost works for local testing). On iPhone and iPad, Safari only supports Web Push for the installed app (iOS 16.4+): open the dashboard in Safari, choose Share → Add to Home Screen, open it from the Home Screen, then enable push for this device from `/settings`. Each subscribed browser or installed app is listed there and can be removed individually.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

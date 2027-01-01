@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { DEVICE_COOKIE } from "@/constants/notification";
 
 function getAuthEnv() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL;
@@ -11,6 +12,21 @@ function getAuthEnv() {
   }
 
   return { url, anonKey };
+}
+
+// The device cookie identifies this browser tab's device for self-action
+// suppression: writes from it stamp origin_device_id, so its own push and
+// live toast are skipped while the feed still records the event.
+function withDeviceCookie(req: NextRequest, response: NextResponse) {
+  if (req.cookies.get(DEVICE_COOKIE)) return response;
+  response.cookies.set(DEVICE_COOKIE, crypto.randomUUID(), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 60 * 60 * 24 * 365 * 2,
+    path: "/",
+  });
+  return response;
 }
 
 // Meta's app review fetches these without a session.
@@ -43,16 +59,16 @@ export default async function proxy(req: NextRequest) {
 
   if (isLoginPage) {
     if (isLoggedIn) {
-      return NextResponse.redirect(new URL("/overview", req.url));
+      return withDeviceCookie(req, NextResponse.redirect(new URL("/overview", req.url)));
     }
-    return response;
+    return withDeviceCookie(req, response);
   }
 
   if (!isLoggedIn) {
-    return NextResponse.redirect(new URL("/login", req.url));
+    return withDeviceCookie(req, NextResponse.redirect(new URL("/login", req.url)));
   }
 
-  return response;
+  return withDeviceCookie(req, response);
 }
 
 export const config = {

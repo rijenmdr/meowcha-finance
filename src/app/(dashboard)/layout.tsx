@@ -12,6 +12,8 @@ import { DashboardSkeleton } from "@/components/shared/layout/dashboard-skeleton
 import { ContentFrame } from "@/components/shared/layout/content-frame";
 import { LegalLinks } from "@/components/shared/legal-links";
 import { getSocialUnreadCount, hasSocialConnection } from "@/lib/queries/social";
+import { getNotificationFeed } from "@/lib/queries/notification";
+import { getDeviceId } from "@/lib/supabase/device";
 import { BottomNav } from "@/components/shared/layout/bottom-nav";
 import { SocialRefresh } from "@/components/shared/social-refresh";
 import { Toaster } from "@/components/ui/sonner";
@@ -44,13 +46,18 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   if (!user) redirect("/login");
   const userEmail = user.email;
   if (!userEmail) redirect("/login");
-  const [socialUnreadCount, socialConnected] = await Promise.all([getSocialUnreadCount(), hasSocialConnection()]);
+  const deviceId = await getDeviceId();
+  const [socialUnreadCount, socialConnected, notificationFeed] = await Promise.all([
+    getSocialUnreadCount(),
+    hasSocialConnection(),
+    getNotificationFeed(undefined, deviceId),
+  ]);
 
   return (
     // The shell is exactly one viewport tall and only <main> scrolls, so the
     // top bar and sidebar stay in place while the content moves.
     <div className="flex h-dvh flex-col overflow-hidden bg-canvas font-sans text-15 text-ink">
-      <TopNav userEmail={userEmail} />
+      <TopNav userEmail={userEmail} notificationFeed={notificationFeed} />
       <SocialRefresh />
       <div className="flex min-h-0 flex-1">
         <Sidebar userEmail={userEmail} socialUnreadCount={socialUnreadCount} hasSocialConnection={socialConnected} />

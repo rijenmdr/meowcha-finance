@@ -1,4 +1,5 @@
 import { parsePathaoWebhook, pathaoWebhookRpcPayload } from "@/lib/helpers/pathao-webhook";
+import { scheduleNotificationPush } from "@/lib/notifications/push";
 import { verifyPathaoWebhookSecret, webhookResponse, webhookSecretConfigured } from "@/lib/pathao/webhook";
 import { getSupabase } from "@/lib/supabase/server";
 
@@ -33,5 +34,6 @@ export async function POST(request: Request) {
     console.error("Pathao webhook failed", error);
     return webhookResponse("Unavailable", 503);
   }
+  scheduleNotificationPush();
   return webhookResponse("Accepted", 202);
 }

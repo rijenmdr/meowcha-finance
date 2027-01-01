@@ -20,6 +20,8 @@ export const PAGE_TITLES: Record<string, [string, string]> = {
   "/orders": ["Orders", "Customer orders, delivery progress and payments"],
   "/delivery-providers": ["Delivery providers", "Who carries each order to the customer"],
   "/payment-methods": ["Payment methods", "How customers pay for their orders"],
+  "/notifications": ["Notifications", "Order, customer and Pathao updates"],
+  "/settings": ["Settings", "Notification delivery and preferences"],
 };
 
 // The header's add button opens a dialog, or a form page for products and orders.

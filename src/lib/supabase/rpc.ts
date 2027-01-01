@@ -5,8 +5,8 @@ import { getSupabase } from "./server";
 // Calls one of the reporting functions in schema.sql, which all return jsonb.
 // The page loaders in lib/queries send each page's date range (and table
 // page/sort) through here, so filtering and aggregating happen in Postgres.
-export async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await getSupabase().rpc(fn, args);
+export async function rpc<T>(fn: string, args: Record<string, unknown> = {}, deviceId?: string | null): Promise<T> {
+  const { data, error } = await getSupabase(deviceId).rpc(fn, args);
   if (error) throw new Error(error.message);
   return data as T;
 }

@@ -638,6 +638,7 @@ declare
   v_parent orders%rowtype;
   v_requested_date date;
   v_order_number text;
+  v_suppress text := coalesce(current_setting('app.suppress_notifications', true), '');
 begin
   select o.order_status, o.parent_order_id into v_status, v_parent_id from orders o where o.id = v_id;
   if v_status = 'cancelled' then
@@ -780,10 +781,12 @@ begin
   where t.order_id = c.id and c.parent_order_id = v_id and c.order_status = 'requested';
 
   if p_request is not null and jsonb_array_length(coalesce(p_request->'items', '[]'::jsonb)) > 0 then
+    perform set_config('app.suppress_notifications', 'on', true);
     perform save_order(
       jsonb_build_object('id', p_request->>'id', 'order_status', 'requested', 'parent_order_id', v_id),
       p_request->'items'
     );
+    perform set_config('app.suppress_notifications', v_suppress, true);
   end if;
 
   -- After the new request is saved, so it can take a share.
@@ -805,6 +808,7 @@ set search_path = public
 as $$
 declare
   v_status text;
+  v_suppress text := coalesce(current_setting('app.suppress_notifications', true), '');
 begin
   select o.order_status into v_status from orders o where o.id = p_id for update;
   if not found then
@@ -815,7 +819,9 @@ begin
   end if;
 
   -- They hold no stock, so only their status changes. Any advance share stays as income.
+  perform set_config('app.suppress_notifications', 'on', true);
   update orders set order_status = 'cancelled' where parent_order_id = p_id and order_status = 'requested';
+  perform set_config('app.suppress_notifications', v_suppress, true);
 
   update product_variants v set quantity = v.quantity + x.quantity
   from (
@@ -1015,6 +1021,7 @@ declare
   v_cod_amount numeric := 0;
   v_category_id text;
   v_channel_id text;
+  v_suppress text := coalesce(current_setting('app.suppress_notifications', true), '');
 begin
   if v_consignment is not null then
     select o.* into v_order
@@ -1100,7 +1107,9 @@ begin
   -- A Pathao cancellation puts back stock once, like cancel_order, and cancels
   -- any open linked requests.
   if v_apply_app_status and v_app_status = 'cancelled' then
+    perform set_config('app.suppress_notifications', 'on', true);
     update orders set order_status = 'cancelled' where parent_order_id = v_order.id and order_status = 'requested';
+    perform set_config('app.suppress_notifications', v_suppress, true);
     update product_variants v set quantity = v.quantity + x.quantity
     from (
       select oi.variant_id, sum(oi.quantity) as quantity
@@ -2111,3 +2120,303 @@ $$;
 
 revoke execute on function ingest_social_message(text, text, text, text, text, text, text, timestamptz, boolean) from public, anon, authenticated;
 grant execute on function ingest_social_message(text, text, text, text, text, text, text, timestamptz, boolean) to service_role;
+
+-- In-app notifications and Web Push (also migrations/037_notifications.sql).
+
+-- In-app notifications and Web Push subscriptions for the single admin.
+-- Notifications are always recorded; push delivery is filtered by preferences.
+
+create table if not exists notifications (
+  id text primary key default gen_random_uuid()::text,
+  kind text not null
+    constraint notifications_kind_check check (kind in (
+      'customer_created', 'order_created', 'order_status', 'pathao_delivery', 'pathao_booking_failed'
+    )),
+  payload jsonb not null default '{}'::jsonb,
+  read_at timestamptz,
+  origin_device_id text,
+  push_dispatched_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists notifications_newest_idx on notifications (created_at desc, id desc);
+create index if not exists notifications_unread_idx on notifications (created_at desc) where read_at is null;
+create index if not exists notifications_pending_push_idx on notifications (created_at) where push_dispatched_at is null;
+alter table notifications enable row level security;
+
+create table if not exists push_subscriptions (
+  endpoint text primary key,
+  p256dh text not null,
+  auth text not null,
+  label text not null default 'Device',
+  device_id text,
+  created_at timestamptz not null default now(),
+  last_seen_at timestamptz not null default now()
+);
+alter table push_subscriptions enable row level security;
+
+create table if not exists notification_preferences (
+  id text primary key default 'admin' check (id = 'admin'),
+  push_enabled boolean not null default true,
+  customer_created boolean not null default true,
+  order_created boolean not null default true,
+  order_status boolean not null default true,
+  pathao_delivery boolean not null default true,
+  pathao_booking_failed boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+insert into notification_preferences (id) values ('admin') on conflict (id) do nothing;
+alter table notification_preferences enable row level security;
+
+-- The browser tab's device cookie, sent by the server as x-origin-device-id on
+-- writes. PostgREST exposes the request headers through this GUC.
+create or replace function current_origin_device_id() returns text
+language sql stable security invoker
+set search_path = public
+as $$
+  select nullif(left(btrim(h.value), 100), '')
+  from jsonb_each_text(
+    case
+      when nullif(current_setting('request.headers', true), '') is null then '{}'::jsonb
+      else current_setting('request.headers', true)::jsonb
+    end
+  ) as h(key, value)
+  where lower(h.key) = 'x-origin-device-id'
+  limit 1
+$$;
+
+create or replace function notifications_suppressed() returns boolean
+language sql stable security invoker
+set search_path = public
+as $$
+  select coalesce(current_setting('app.suppress_notifications', true), '') = 'on'
+$$;
+
+create or replace function notify_customer_created() returns trigger
+language plpgsql security invoker
+set search_path = public
+as $$
+begin
+  if notifications_suppressed() then
+    return new;
+  end if;
+  insert into notifications (kind, payload, origin_device_id)
+  values (
+    'customer_created',
+    jsonb_build_object('customer_id', new.id, 'customer_name', new.name),
+    current_origin_device_id()
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists customers_notify_created on customers;
+create trigger customers_notify_created
+after insert on customers
+for each row execute function notify_customer_created();
+
+create or replace function notify_order_created() returns trigger
+language plpgsql security invoker
+set search_path = public
+as $$
+declare
+  v_customer_name text;
+begin
+  if notifications_suppressed() then
+    return new;
+  end if;
+  select c.name into v_customer_name from customers c where c.id = new.customer_id;
+  insert into notifications (kind, payload, origin_device_id)
+  values (
+    'order_created',
+    jsonb_build_object(
+      'order_id', new.id,
+      'order_number', new.order_number,
+      'customer_id', new.customer_id,
+      'customer_name', coalesce(v_customer_name, ''),
+      'total_price', new.total_price
+    ),
+    current_origin_device_id()
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists orders_notify_created on orders;
+create trigger orders_notify_created
+after insert on orders
+for each row execute function notify_order_created();
+
+create or replace function notify_order_updated() returns trigger
+language plpgsql security invoker
+set search_path = public
+as $$
+declare
+  v_booking_created boolean;
+  v_delivery_status text;
+begin
+  if notifications_suppressed() then
+    return new;
+  end if;
+
+  if new.pathao_status = 'failed' and old.pathao_status is distinct from 'failed' then
+    insert into notifications (kind, payload, origin_device_id)
+    values (
+      'pathao_booking_failed',
+      jsonb_build_object(
+        'order_id', new.id,
+        'order_number', new.order_number,
+        'reason', coalesce(nullif(btrim(coalesce(new.pathao_error, '')), ''), 'Booking failed')
+      ),
+      current_origin_device_id()
+    );
+    return new;
+  end if;
+
+  v_booking_created :=
+    (new.pathao_consignment_id is distinct from old.pathao_consignment_id and new.pathao_consignment_id is not null)
+    or (new.pathao_status = 'created' and old.pathao_status is distinct from 'created');
+
+  if (new.pathao_delivery_status is distinct from old.pathao_delivery_status and new.pathao_delivery_status is not null)
+    or v_booking_created then
+    v_delivery_status := coalesce(new.pathao_delivery_status, 'created');
+    insert into notifications (kind, payload, origin_device_id)
+    values (
+      'pathao_delivery',
+      jsonb_build_object(
+        'order_id', new.id,
+        'order_number', new.order_number,
+        'delivery_status', v_delivery_status,
+        'order_status', new.order_status,
+        'collected_amount', new.pathao_collected_amount
+      ),
+      current_origin_device_id()
+    );
+    return new;
+  end if;
+
+  if new.order_status is distinct from old.order_status then
+    insert into notifications (kind, payload, origin_device_id)
+    values (
+      'order_status',
+      jsonb_build_object(
+        'order_id', new.id,
+        'order_number', new.order_number,
+        'status', new.order_status
+      ),
+      current_origin_device_id()
+    );
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists orders_notify_updated on orders;
+create trigger orders_notify_updated
+after update on orders
+for each row execute function notify_order_updated();
+
+-- Newest notifications for the app's bell/poll and its unread count.
+create or replace function notification_feed(p_limit integer default 20) returns jsonb
+language sql stable security invoker
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'unread_count', (select count(*)::integer from notifications where read_at is null),
+    'rows', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', n.id,
+        'kind', n.kind,
+        'payload', n.payload,
+        'read_at', n.read_at,
+        'origin_device_id', n.origin_device_id,
+        'created_at', n.created_at
+      ) order by n.created_at desc, n.id desc)
+      from (
+        select id, kind, payload, read_at, origin_device_id, created_at
+        from notifications
+        order by created_at desc, id desc
+        limit greatest(1, least(coalesce(p_limit, 20), 100))
+      ) n
+    ), '[]'::jsonb)
+  )
+$$;
+
+-- One page of the notifications history, optionally only unread rows.
+create or replace function list_notifications(p_unread boolean, p_limit integer, p_offset integer) returns jsonb
+language sql stable security invoker
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'total', (
+      select count(*)::integer from notifications
+      where not coalesce(p_unread, false) or read_at is null
+    ),
+    'unread_count', (select count(*)::integer from notifications where read_at is null),
+    'rows', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', n.id,
+        'kind', n.kind,
+        'payload', n.payload,
+        'read_at', n.read_at,
+        'origin_device_id', n.origin_device_id,
+        'created_at', n.created_at
+      ) order by n.created_at desc, n.id desc)
+      from (
+        select id, kind, payload, read_at, origin_device_id, created_at
+        from notifications
+        where not coalesce(p_unread, false) or read_at is null
+        order by created_at desc, id desc
+        limit greatest(1, least(coalesce(p_limit, 20), 100))
+        offset greatest(0, coalesce(p_offset, 0))
+      ) n
+    ), '[]'::jsonb)
+  )
+$$;
+
+-- Atomically claims pending notifications for the push dispatcher so
+-- concurrent requests never send the same row twice.
+create or replace function claim_pending_notifications(p_limit integer default 50) returns jsonb
+language sql volatile security invoker
+set search_path = public
+as $$
+  with pending as (
+    select id
+    from notifications
+    where push_dispatched_at is null
+    order by created_at, id
+    limit greatest(1, least(coalesce(p_limit, 50), 100))
+    for update skip locked
+  ), claimed as (
+    update notifications n
+    set push_dispatched_at = now()
+    from pending p
+    where n.id = p.id
+    returning n.id, n.kind, n.payload, n.origin_device_id, n.created_at
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', c.id,
+    'kind', c.kind,
+    'payload', c.payload,
+    'origin_device_id', c.origin_device_id,
+    'created_at', c.created_at
+  ) order by c.created_at, c.id), '[]'::jsonb)
+  from claimed c
+$$;
+
+revoke execute on function current_origin_device_id() from public, anon, authenticated;
+revoke execute on function notifications_suppressed() from public, anon, authenticated;
+revoke execute on function notify_customer_created() from public, anon, authenticated;
+revoke execute on function notify_order_created() from public, anon, authenticated;
+revoke execute on function notify_order_updated() from public, anon, authenticated;
+revoke execute on function notification_feed(integer) from public, anon, authenticated;
+revoke execute on function list_notifications(boolean, integer, integer) from public, anon, authenticated;
+revoke execute on function claim_pending_notifications(integer) from public, anon, authenticated;
+grant execute on function current_origin_device_id() to service_role;
+grant execute on function notifications_suppressed() to service_role;
+grant execute on function notify_customer_created() to service_role;
+grant execute on function notify_order_created() to service_role;
+grant execute on function notify_order_updated() to service_role;
+grant execute on function notification_feed(integer) to service_role;
+grant execute on function list_notifications(boolean, integer, integer) to service_role;
+grant execute on function claim_pending_notifications(integer) to service_role;

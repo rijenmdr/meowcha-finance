@@ -224,3 +224,185 @@ shared library that products reference (many-to-many).
       image delete blocked in use / allowed unused, folder delete rules, product
       editor pick/upload/reorder/cover/remove/save/cancel, usage alerts, cover
       thumbnail on Products, image route requires session
+
+## 3. Notifications (in-app + Web Push) — implemented, awaiting deployment and device verification
+
+In-app notification feed plus Web Push to subscribed devices for customer, order
+and Pathao events. Full design was grilled and agreed; implement exactly as
+specified below.
+
+### Decisions
+
+**Audience and channels**
+- Single admin only. No customer-facing notifications.
+- In-app feed is always recorded (the history; nothing mutes it): unread badge,
+  live toasts, notifications page.
+- Device notifications are real Web Push delivered by a service worker even when
+  the app is closed, on Android, desktop and iPhone (installed PWA, iOS 16.4+).
+
+**Events**
+- New customer created (insert only, not edits).
+- New order created, including requests (insert only).
+- Order status changed (every transition, including cancellation and request
+  conversion; manual and Pathao paths).
+- Pathao delivery updates: booked/created, assigned, picked up, in transit, out
+  for delivery, delivered, partial delivery, returned, cancelled.
+- Pathao booking failures.
+- Not notified: ordinary edits, payment edits, deletes, invoice paid, social
+  inbox messages.
+
+**Dedupe and scope**
+- One real-world change = one notification. A Pathao event that also moves the
+  order status emits one combined notification labelled Pathao.
+- No-op Pathao syncs/webhook duplicates emit nothing.
+- Auto-created linked requests and linked requests auto-cancelled by their
+  parent emit nothing.
+- No backfill of past customers/orders.
+
+**Self-action suppression**
+- Every event is logged in the feed and updates the badge.
+- An action performed in the current tab produces no live toast and no device
+  push to the device that acted; other devices/sessions still push. Pathao
+  webhooks/background updates always push.
+- Mechanism: device id cookie + `origin_device_id` stamped on notifications
+  created during the request; push dispatcher skips that device's subscription;
+  poll returns `fromThisDevice` so the client suppresses the toast.
+
+**Messages (rendered in one shared TS helper using `fmtMoney`)**
+- New customer: `New customer — {name}`
+- New order: `New order ORD-0012 — {customer} · Rs 1,500` (total)
+- Order status: `ORD-0012 is now Ready for delivery`
+- Pathao update: `Pathao: ORD-0012 is Out for delivery` (include collected amount
+  for delivered/partial)
+- Pathao failure: `Pathao booking failed for ORD-0012 — {reason}`
+
+**Click and grouping**
+- Order events open `/orders/{id}`; new customer opens `/customers`; clicking
+  marks the notification read.
+- Device notification click reuses/focuses an open window or opens the target
+  with `?notification=<id>`, which the app consumes to mark read and strips from
+  the URL.
+- OS grouping: repeated status/Pathao updates for the same order replace the
+  previous OS notification (`tag` per order); in-app history keeps every event.
+
+**UI**
+- Bell in the top navbar on desktop and mobile: unread count badge, recent
+  notifications dropdown, "View all" → `/notifications`.
+- `/notifications`: All/Unread tabs, date grouping, unread styling, Mark all as
+  read, newest first, paginated, click opens target + marks read. No delete, no
+  per-row mark-unread. History kept indefinitely, even after linked order/
+  customer is deleted.
+- `/settings` (new route, reachable from account dropdown, sidebar Manage, and
+  mobile More sheet): Notifications section with master push switch, five
+  category push toggles (New customers, New orders, Order status updates, Pathao
+  delivery updates, Pathao booking failures — all ON by default), this-device
+  enable/disable button (explicit, triggers browser permission prompt, no auto
+  prompt), subscribed device list with remove, passive reminder when this device
+  is not subscribed. Preferences are account-wide and filter push only.
+- Live updates: poll ~20s while the tab is visible, on focus, and after own
+  actions. No streaming connection. Toast only for non-self events discovered by
+  polling.
+
+**Infra and scope**
+- Add `web-push` (+ types). Env: `NEXT_PUBLIC_VAPID_PUBLIC_KEY`,
+  `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (default `mailto:$ADMIN_EMAIL`).
+  Generate with `npx web-push generate-vapid-keys`; never commit keys.
+- HTTPS + Next serverless-compatible; push dispatched via Next `after()` right
+  after each write/webhook.
+- Best-effort push: failures logged, no retry queue/cron; 404/410 subscriptions
+  auto-removed. In-app rows are written transactionally in Postgres.
+- Separate activity/audit log is out of scope.
+- User applies migration and env vars in production; verification via lint,
+  build and a manual device checklist (no test framework).
+
+### Data model (migration `037_notifications.sql` + `schema.sql`)
+
+- `notifications`: `id`, `kind` check in
+  `customer_created | order_created | order_status | pathao_delivery |
+  pathao_booking_failed`, `payload` jsonb (order/customer names, order number,
+  ids, statuses, totals, collected amount, Pathao error), `read_at`,
+  `origin_device_id`, `push_dispatched_at`, `created_at`. Indexes for
+  unread count and newest-first paging.
+- `push_subscriptions`: `endpoint` pk, `p256dh`, `auth`, `label` (browser/device
+  label), `device_id`, `created_at`, `last_seen_at`.
+- `notification_preferences`: single `'admin'` row with `push_enabled` and one
+  boolean per category, `updated_at`.
+- All tables RLS enabled with no policies; functions revoked from
+  public/anon/authenticated and granted to `service_role`.
+- Triggers:
+  - `customers` after insert → `customer_created`.
+  - `orders` after insert → `order_created`.
+  - `orders` after update → one notification per real change: changed
+    `pathao_delivery_status` / booking created → `pathao_delivery` (combined with
+    any order-status change); booking failure → `pathao_booking_failed`; else
+    changed `order_status` → `order_status`. Only fire on `is distinct from`.
+  - Transaction-local suppression flag set in `save_order` (auto linked request
+    insert) and `cancel_order` (auto-cancelled linked requests).
+  - Claim function for pending pushes (mark `push_dispatched_at`, return rows)
+    so concurrent requests can't double-send.
+
+### Steps
+
+- [x] Install `web-push` and `@types/web-push`
+- [x] Add `supabase/migrations/037_notifications.sql` and matching
+      `supabase/schema.sql`: tables, constraints, RLS, indexes, triggers,
+      `save_order` / `cancel_order` suppression updates, claim function with
+      grants. Re-read existing `save_order` / `cancel_order` definitions in
+      `schema.sql` first
+- [x] Models/enums/constants: `models/notification.ts`,
+      `enums/notification-kind.ts`, `constants/notification.ts` (kind labels,
+      preference category metadata, poll interval, OS tag helper)
+- [x] Shared helper `lib/helpers/notification-message.ts`: pure function turning
+      kind + payload into title, body, link, OS tag and push-preference category
+      using `fmtMoney` and existing order/Pathao status label constants
+- [x] Queries `lib/queries/notification.ts`: unread count, recent feed, paged
+      All/Unread list, preferences + devices (server-only, SQL aggregation/paging
+      where appropriate)
+- [x] Validators `lib/validators/notification.ts` and actions
+      `lib/actions/notification.ts`: `markNotificationReadAction`,
+      `markAllNotificationsReadAction`, `getNotificationFeedAction` (poll; include
+      `fromThisDevice`), `saveNotificationPreferencesAction`,
+      `savePushSubscriptionAction` (validate endpoint https URL + keys),
+      `removePushSubscriptionAction`; all call `requireSession()` and validate
+- [x] Server push dispatcher `lib/notifications/push.ts` (server-only): claim
+      pending notifications, filter by preferences, build payload, skip acting
+      device subscription, send with `web-push`, prune 404/410, log failures;
+      device-id cookie helper
+- [x] Wire dispatch via `after()` and stamp origin device id from: customer save,
+      order save, status step, cancel, Pathao retry/link/sync, and
+      `/api/pathao/webhook` route (no device id). Cover booking success/failure
+      from order actions without duplicates
+- [x] Update `public/sw.js` (bump cache version): `push` → `showNotification`
+      (icon/badge/tag/data), `notificationclick` → focus existing client or open
+      URL with `?notification=<id>`; keep private data out of caches
+- [x] Service worker push subscription flow client-side: register subscription
+      with VAPID public key, save/unsubscribe via actions, store device id
+      cookie used for self-suppression
+- [x] Notification UI: `hooks/use-notification-feed.ts` (20s visible poll,
+      focus refresh, toast for non-self, badge state), bell component in
+      `TopNav` with recent dropdown, dashboard layout initial unread count
+- [x] `/notifications` route + container + client list (All/Unread tabs, date
+      groups, mark all read, pagination, click open + mark read)
+- [x] `/settings` route + container + notifications section (master toggle,
+      category toggles, this-device enable/disable, device list with remove,
+      unsubscribed reminder)
+- [x] Navigation/constants: add Settings (`/settings`) to `constants/navigation.ts`,
+      account dropdown, and mobile More sheet; add `/notifications` link via bell
+      dropdown; update `constants/page-header.ts` titles; confirm layout/proxy
+      gating
+- [x] Follow `tailwind-css` / `react-architecture` / `shadcn` skills; use theme
+      tokens and existing primitives; keep components under soft limits
+- [x] README: VAPID generation, env vars, migration 037, HTTPS/iPhone
+      "Add to Home Screen" note
+- [x] `npm run lint` and `npm run build`
+- [ ] User deployment: run `037_notifications.sql` in Supabase SQL editor; add
+      VAPID env vars in production
+- [ ] Manual verification checklist (production build over HTTPS/localhost):
+      enable push on desktop + phone PWA; create customer; create order; move
+      status manually; Pathao webhook update; Pathao sync no-op emits nothing;
+      Pathao status update emits one combined notification; Pathao booking
+      failure; self-action suppresses toast + push but updates feed/badge; other
+      device receives push; click notification opens record + marks read; bell
+      dropdown + `/notifications` All/Unread + mark all read; category toggle
+      mutes push only; remove device stops push; deleted order still keeps
+      history
