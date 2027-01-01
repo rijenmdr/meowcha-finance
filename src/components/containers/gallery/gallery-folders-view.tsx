@@ -11,7 +11,7 @@ import type { GalleryFolder } from "@/models/gallery";
 export function GalleryFoldersView({ folders }: { folders: GalleryFolder[] }) {
   const router = useRouter();
   const openDialog = useDialogStore((state) => state.open);
-  const deleteFolder = useDeleteGalleryFolder();
+  const { deleteFolder, deletingId } = useDeleteGalleryFolder();
 
   if (folders.length === 0) {
     return (
@@ -30,8 +30,15 @@ export function GalleryFoldersView({ folders }: { folders: GalleryFolder[] }) {
           onOpen={() => router.push(`/gallery?folder=${encodeURIComponent(folder.id)}`)}
           actions={
             <>
-              <EditButton onClick={() => openDialog("galleryFolder", { galleryFolder: folder })} />
-              <DeleteButton onClick={() => void deleteFolder(folder)} />
+              <EditButton
+                onClick={() => openDialog("galleryFolder", { galleryFolder: folder })}
+                disabled={deletingId !== null}
+              />
+              <DeleteButton
+                onClick={() => void deleteFolder(folder)}
+                disabled={deletingId !== null}
+                loading={deletingId === folder.id}
+              />
             </>
           }
         />

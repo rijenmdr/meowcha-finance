@@ -29,7 +29,7 @@ export function GalleryUploadDialog({
   onFoldersChanged?: (folders: GalleryFolder[]) => void;
 }) {
   const selectId = useId();
-  const { uploading, results, uploadFiles } = useGalleryUpload();
+  const { uploading, progress, results, uploadFiles } = useGalleryUpload();
   const [folderList, setFolderList] = useState(folders);
   const [selectedFolderId, setSelectedFolderId] = useState(() =>
     initialFolderId && folders.some((folder) => folder.id === initialFolderId) ? initialFolderId : "",
@@ -171,14 +171,18 @@ export function GalleryUploadDialog({
         </Field>
 
         {selectedFolderId ? (
-          <GalleryFileDropzone onFiles={(files) => void handleUploadFiles(files)} disabled={busy} />
+          <GalleryFileDropzone
+            onFiles={(files) => void handleUploadFiles(files)}
+            disabled={busy}
+            loading={uploading}
+          />
         ) : (
           <div className="border border-dashed border-line px-4 py-6 text-center text-13 text-ink/55">
             Choose a folder before uploading images.
           </div>
         )}
 
-        <GalleryUploadFeedback uploading={uploading} results={results} />
+        <GalleryUploadFeedback uploading={uploading} progress={progress} results={results} />
         </div>
 
         <DialogFooter className="shrink-0">

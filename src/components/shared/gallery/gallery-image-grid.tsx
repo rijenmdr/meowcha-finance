@@ -2,6 +2,7 @@
 
 import { CheckIcon } from "lucide-react";
 import { DeleteButton } from "@/components/shared/icon-button";
+import { Spinner } from "@/components/shared/spinner";
 import { cn } from "@/lib/utils/cn";
 import type { GalleryImage } from "@/models/gallery";
 import { GalleryThumbnail } from "./gallery-thumbnail";
@@ -11,6 +12,7 @@ export function GalleryImageGrid({
   emptyText,
   selectedIds,
   disabledIds,
+  deletingIds,
   onSelect,
   onDelete,
 }: {
@@ -18,6 +20,7 @@ export function GalleryImageGrid({
   emptyText: string;
   selectedIds?: ReadonlySet<string>;
   disabledIds?: ReadonlySet<string>;
+  deletingIds?: ReadonlySet<string>;
   onSelect?: (image: GalleryImage) => void;
   onDelete?: (image: GalleryImage) => void;
 }) {
@@ -30,6 +33,7 @@ export function GalleryImageGrid({
       {images.map((image) => {
         const selected = selectedIds?.has(image.id) ?? false;
         const disabled = disabledIds?.has(image.id) ?? false;
+        const deleting = deletingIds?.has(image.id) ?? false;
 
         if (onSelect) {
           return (
@@ -61,9 +65,23 @@ export function GalleryImageGrid({
         }
 
         return (
-          <div key={image.id} className="relative aspect-square overflow-hidden border border-line">
+          <div
+            key={image.id}
+            aria-busy={deleting || undefined}
+            className="relative aspect-square overflow-hidden border border-line"
+          >
             <GalleryThumbnail imageId={image.id} alt="Gallery image" className="size-full" />
-            {onDelete && (
+            {deleting && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-canvas/75 text-12 text-ink/70"
+              >
+                <Spinner className="size-4 text-accent-600" />
+                <span>Deleting…</span>
+              </div>
+            )}
+            {onDelete && !deleting && (
               <div className="absolute top-1.5 right-1.5 bg-canvas/85 p-0.5">
                 <DeleteButton onClick={() => onDelete(image)} />
               </div>

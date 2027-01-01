@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeftIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GalleryImageGrid } from "@/components/shared/gallery/gallery-image-grid";
+import { Spinner } from "@/components/shared/spinner";
 import { useDeleteGalleryFolder, useDeleteGalleryImage } from "@/hooks/mutations/use-gallery-mutations";
 import { plural } from "@/lib/utils/plural";
 import { useDialogStore } from "@/stores/use-dialog-store";
@@ -14,8 +15,9 @@ import { GalleryUploadPanel } from "./gallery-upload-panel";
 export function GalleryFolderView({ folder, images }: { folder: GalleryFolder; images: GalleryImage[] }) {
   const router = useRouter();
   const openDialog = useDialogStore((state) => state.open);
-  const deleteFolder = useDeleteGalleryFolder();
-  const deleteImage = useDeleteGalleryImage();
+  const { deleteFolder, deletingId: deletingFolderId } = useDeleteGalleryFolder();
+  const { deleteImage, deletingId: deletingImageId } = useDeleteGalleryImage();
+  const deletingFolder = deletingFolderId === folder.id;
 
   async function handleDeleteFolder() {
     const deleted = await deleteFolder(folder);
@@ -41,14 +43,22 @@ export function GalleryFolderView({ folder, images }: { folder: GalleryFolder; i
             type="button"
             variant="outline"
             size="sm"
+            disabled={deletingFolder}
             onClick={() => openDialog("galleryFolder", { galleryFolder: folder })}
           >
             <PencilIcon strokeWidth={1.5} />
             Rename
           </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => void handleDeleteFolder()}>
-            <Trash2Icon strokeWidth={1.5} />
-            Delete folder
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={deletingFolder}
+            aria-busy={deletingFolder || undefined}
+            onClick={() => void handleDeleteFolder()}
+          >
+            {deletingFolder ? <Spinner /> : <Trash2Icon strokeWidth={1.5} />}
+            {deletingFolder ? "Deleting…" : "Delete folder"}
           </Button>
         </div>
       </div>
@@ -57,6 +67,7 @@ export function GalleryFolderView({ folder, images }: { folder: GalleryFolder; i
       <GalleryImageGrid
         images={images}
         emptyText="No images in this folder yet. Upload some above."
+        deletingIds={deletingImageId ? new Set([deletingImageId]) : undefined}
         onDelete={(image) => void deleteImage(image)}
       />
     </div>

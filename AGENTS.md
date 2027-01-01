@@ -86,6 +86,7 @@ supabase/
    - `throw new Error(error.message)` on a Supabase error
    - call `refresh()` after the write succeeds
 6. **Dialogs.** One `DialogHost` renders the active dialog based on the dialog store's `dialog` (`DialogKind`) and `editId`. It is keyed by `dialog-editId` so uncontrolled forms (`defaultValue`) reset. `DialogOverlay` owns the submit lifecycle: it passes `FormData` to the dialog's `onSubmit`, disables the fields in a `<fieldset>` and shows "Saving…" while the returned promise is pending. It also renders the Cancel/Save buttons and the error message.
+7. **Deletes use the reusable confirmation modal.** Every deletion — table rows, cards, images, folders, nested items, anything — must open the shared `confirm()` modal from `stores/use-confirm-store.ts` (rendered once by `ConfirmDialog`) before calling the server action. Never delete immediately on click, and never use `window.confirm`. The pattern: run any usage check first and `notify()` when blocked, then `const ok = await confirm({ title: "Delete …?", description?, confirmLabel: "Delete", destructive: true }); if (!ok) return;` and only then run the action / optimistic update. Alerts and errors use `notify()` from the same store, never `window.alert`. If a delete is triggered from another dialog or action button, it still goes through this same `confirm()` flow.
 
 ### Adding a new entity (checklist)
 
@@ -93,7 +94,7 @@ supabase/
 2. Add the types to `models/<entity>.ts` (entity, `XSubmitValues`, table row), any allowed values to `enums/`, and a `DIALOG_KIND` member if it needs a dialog.
 3. Add `lib/queries/<entity>.ts`. A small reference table gets `getX()` (map snake_case → camelCase), included in `getLookups()`. Put its totals or paged list in a SQL function in `schema.sql` plus a migration (revoke execute from `public, anon, authenticated` and grant it to `service_role`), and add a `getXPage()` loader.
 4. Add `parseX()` to `lib/validators/<entity>.ts`, then `saveXAction` / `deleteXAction` to `lib/actions/<entity>.ts`.
-5. Add `hooks/mutations/use-<entity>-mutations.ts` (`useSubmitX`, `useXRows`), and dropdown options to `hooks/use-lookups.ts` if it appears in dropdowns.
+5. Add `hooks/mutations/use-<entity>-mutations.ts` (`useSubmitX`, `useXRows`), and dropdown options to `hooks/use-lookups.ts` if it appears in dropdowns. Its delete flow must confirm through the shared `confirm()` modal from `stores/use-confirm-store.ts` (`confirmLabel: "Delete", destructive: true`) after any usage check — never delete straight from the click handler.
 6. Add `components/containers/<route>/<route>-container.tsx` and `<route>-table.tsx`, and `components/shared/dialogs/<entity>-dialog.tsx` registered in `DialogHost`. Add the route under `(dashboard)/`, its title and add button to `constants/page-header.ts`, and its link to `constants/navigation.ts`.
 
 ## Naming conventions

@@ -295,3 +295,8 @@ return <List items={items} />;
 6. Shared client state goes in a Zustand store, and only when several components need it.
 7. Check that every file name is kebab-case and that no file imports against the
    dependency rules above.
+8. Deletes go through the reusable confirmation modal: `confirm()` from
+   `stores/use-confirm-store.ts` (rendered by `ConfirmDialog`) with
+   `confirmLabel: "Delete"` and `destructive: true`, after any usage check. Use
+   `notify()` for alerts. Never delete straight from a click handler, and never use
+   `window.confirm` / `window.alert`.

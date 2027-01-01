@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   createFolderAction,
   deleteFolderAction,
@@ -29,7 +30,9 @@ export function useSubmitGalleryFolder() {
 }
 
 export function useDeleteGalleryFolder() {
-  return async function deleteFolder(folder: GalleryFolder): Promise<boolean> {
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  async function deleteFolder(folder: GalleryFolder): Promise<boolean> {
     let info;
     try {
       info = await getGalleryFolderDeleteInfoAction(folder.id);
@@ -47,16 +50,18 @@ export function useDeleteGalleryFolder() {
       return false;
     }
 
-    if (info.imageCount > 0) {
-      const confirmed = await confirm({
-        title: `Delete "${folder.name}"?`,
-        description: `Its ${plural(info.imageCount, "image")} will be deleted too.`,
-        confirmLabel: "Delete",
-        destructive: true,
-      });
-      if (!confirmed) return false;
-    }
+    const confirmed = await confirm({
+      title: `Delete "${folder.name}"?`,
+      description:
+        info.imageCount > 0
+          ? `Its ${plural(info.imageCount, "image")} will be deleted too.`
+          : "This folder will be permanently deleted.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!confirmed) return false;
 
+    setDeletingId(folder.id);
     try {
       const result = await deleteFolderAction(folder.id);
       if (!result.deleted) {
@@ -71,12 +76,18 @@ export function useDeleteGalleryFolder() {
       console.error("Failed to delete gallery folder", error);
       await notify({ title: "Couldn't delete this folder", description: "Check your connection and try again." });
       return false;
+    } finally {
+      setDeletingId(null);
     }
-  };
+  }
+
+  return { deleteFolder, deletingId };
 }
 
 export function useDeleteGalleryImage() {
-  return async function deleteImage(image: GalleryImage): Promise<boolean> {
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  async function deleteImage(image: GalleryImage): Promise<boolean> {
     let products: string[];
     try {
       products = await getGalleryImageProductsAction(image.id);
@@ -94,6 +105,15 @@ export function useDeleteGalleryImage() {
       return false;
     }
 
+    const confirmed = await confirm({
+      title: "Delete this image?",
+      description: "It will be permanently removed from the gallery.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!confirmed) return false;
+
+    setDeletingId(image.id);
     try {
       const result = await deleteImageAction(image.id);
       if (!result.deleted) {
@@ -108,6 +128,10 @@ export function useDeleteGalleryImage() {
       console.error("Failed to delete gallery image", error);
       await notify({ title: "Couldn't delete this image", description: "Check your connection and try again." });
       return false;
+    } finally {
+      setDeletingId(null);
     }
-  };
+  }
+
+  return { deleteImage, deletingId };
 }
