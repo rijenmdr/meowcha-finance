@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { DialogKind } from "@/enums/dialog-kind";
 import type { Customer } from "@/models/customer";
+import type { GalleryFolder } from "@/models/gallery";
 import type { Invoice } from "@/models/invoice";
 import type { PaymentTarget } from "@/models/order";
 import type { PathaoLinkTarget } from "@/models/pathao";
@@ -16,6 +17,7 @@ interface OpenDetails {
   editingTxn?: Transaction;
   editingInvoice?: Invoice;
   editingCustomer?: Customer;
+  galleryFolder?: GalleryFolder;
   initialCustomer?: NamedRef | null; // the edited record's customer, named by the row
   paymentTarget?: PaymentTarget;
   pathaoLinkTarget?: PathaoLinkTarget;
@@ -29,6 +31,7 @@ interface DialogState {
   editingTxn: Transaction | null;
   editingInvoice: Invoice | null;
   editingCustomer: Customer | null;
+  galleryFolder: GalleryFolder | null;
   initialCustomer: NamedRef | null;
   paymentTarget: PaymentTarget | null;
   pathaoLinkTarget: PathaoLinkTarget | null;
@@ -43,6 +46,7 @@ const CLOSED = {
   editingTxn: null,
   editingInvoice: null,
   editingCustomer: null,
+  galleryFolder: null,
   initialCustomer: null,
   paymentTarget: null,
   pathaoLinkTarget: null,
@@ -60,6 +64,7 @@ export const useDialogStore = create<DialogState>((set) => ({
       editingTxn: details.editingTxn ?? null,
       editingInvoice: details.editingInvoice ?? null,
       editingCustomer: details.editingCustomer ?? null,
+      galleryFolder: details.galleryFolder ?? null,
       initialCustomer: details.initialCustomer ?? null,
       paymentTarget: details.paymentTarget ?? null,
       pathaoLinkTarget: details.pathaoLinkTarget ?? null,

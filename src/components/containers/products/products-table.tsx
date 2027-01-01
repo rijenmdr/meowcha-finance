@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Panel } from "@/components/shared/panel";
 import { DeleteButton, EditButton } from "@/components/shared/icon-button";
+import { GalleryThumbnail } from "@/components/shared/gallery/gallery-thumbnail";
 import { useLookups } from "@/hooks/use-lookups";
 import { useUrlSearch } from "@/hooks/use-url-search";
 import { useProductRows } from "@/hooks/mutations/use-product-mutations";
@@ -35,6 +36,7 @@ interface ProductRow {
   stockValue: number;
   stockValueDisplay: string;
   orderCount: number;
+  coverImageId: string | null;
 }
 
 
@@ -56,7 +58,12 @@ export function ProductsTable({ rows, empty, filterCategory }: { rows: ProductRo
       {
         accessorKey: "name",
         header: ({ header }) => <SortableHeader header={header} title="Product" />,
-        cell: ({ row }) => <span className="font-semibold">{row.original.name}</span>,
+        cell: ({ row }) => (
+          <span className="flex items-center gap-2.5">
+            <GalleryThumbnail imageId={row.original.coverImageId} alt="" className="size-10 shrink-0 border border-line" />
+            <span className="font-semibold">{row.original.name}</span>
+          </span>
+        ),
       },
       {
         accessorKey: "category",

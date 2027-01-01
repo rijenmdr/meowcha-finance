@@ -2,6 +2,7 @@ import "server-only";
 import { MAX_PRODUCT_OPTIONS, PRODUCT_WEIGHTS_KG } from "@/constants/product";
 import { roundMoney } from "@/lib/utils/format-money";
 import type { Product, ProductVariant } from "@/models/product";
+import { parseImageIds } from "./gallery";
 import { fail, id, num, obj, searchPage, str } from "./shared";
 
 export function parseProduct(value: unknown): Product {
@@ -30,6 +31,7 @@ export function parseProduct(value: unknown): Product {
     optionNames,
     weightKg,
     variants,
+    imageIds: parseImageIds(v.imageIds),
   };
 }
 

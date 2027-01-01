@@ -163,6 +163,8 @@ Set these in `.env.local` (gitignored via `.env*`):
 | `SUPABASE_URL` | Supabase project URL |
 | `SUPABASE_ANON_KEY` | Supabase anon key for server auth helpers |
 | `SUPABASE_SERVICE_ROLE_KEY` | server-only service role key |
+| `STORAGE_PROVIDER` | image storage adapter to use; `supabase` |
+| `SUPABASE_STORAGE_BUCKET` | private Supabase Storage bucket for product gallery images (e.g. `product-images`) |
 
 ## Gotchas
 

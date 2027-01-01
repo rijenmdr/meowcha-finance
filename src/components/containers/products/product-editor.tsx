@@ -11,12 +11,24 @@ import { PRODUCT_WEIGHTS_KG } from "@/constants/product";
 import { useLookups } from "@/hooks/use-lookups";
 import { useProductForm } from "@/hooks/use-product-form";
 import { withDateFilter } from "@/lib/helpers/date-filter";
+import type { GalleryFolder } from "@/models/gallery";
 import type { Product } from "@/models/product";
+import { ProductImageFields } from "./product-image-fields";
 import { ProductOptionFields } from "./product-option-fields";
 import { ProductVariantRows } from "./product-variant-rows";
 
 // variantIdsInUse: the product's variants that are on an order, loaded by the page on the server.
-export function ProductEditor({ mode, product, variantIdsInUse }: { mode: "new" | "edit"; product: Product | null; variantIdsInUse: string[] }) {
+export function ProductEditor({
+  mode,
+  product,
+  variantIdsInUse,
+  galleryFolders,
+}: {
+  mode: "new" | "edit";
+  product: Product | null;
+  variantIdsInUse: string[];
+  galleryFolders: GalleryFolder[];
+}) {
   const router = useRouter();
   const nameId = useId();
   const categoryId = useId();
@@ -93,6 +105,7 @@ export function ProductEditor({ mode, product, variantIdsInUse }: { mode: "new" 
             <FieldDescription>Used to work out the parcel weight for Pathao.</FieldDescription>
           </Field>
 
+          <ProductImageFields images={form.images} folders={galleryFolders} />
           <ProductOptionFields options={form.options} />
           <ProductVariantRows optionNames={form.options.names} variants={form.variantRows} />
 

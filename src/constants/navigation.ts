@@ -4,6 +4,7 @@ import {
   BookIcon,
   CreditCardIcon,
   FileTextIcon,
+  ImageIcon,
   LayersIcon,
   LinkIcon,
   MessageCircleIcon,
@@ -44,6 +45,7 @@ export const NAV_SECTIONS: { label: string | null; items: NavItem[] }[] = [
     items: [
       { href: "/products", label: "Products", icon: BookIcon },
       { href: "/product-categories", label: "Product categories", icon: LayersIcon },
+      { href: "/gallery", label: "Gallery", icon: ImageIcon },
     ],
   },
   {

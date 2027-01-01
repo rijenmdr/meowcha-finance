@@ -142,6 +142,68 @@ create table if not exists product_variants (
 );
 create index if not exists product_variants_product_id_idx on product_variants (product_id);
 
+-- Flat folders in the product image gallery. Names are safe single path
+-- segments because they prefix the Storage object keys.
+create table if not exists gallery_folders (
+  id text primary key default gen_random_uuid()::text,
+  name text not null
+    constraint gallery_folders_name_check check (
+      char_length(name) between 1 and 60
+      and name = btrim(name)
+      and name not in ('.', '..')
+      and position('/' in name) = 0
+      and position(chr(92) in name) = 0
+      and name !~ '[[:cntrl:]]'
+    ),
+  created_at timestamptz not null default now()
+);
+create unique index if not exists gallery_folders_name_key on gallery_folders (lower(name));
+alter table gallery_folders enable row level security;
+
+create table if not exists gallery_images (
+  id text primary key default gen_random_uuid()::text,
+  folder_id text not null references gallery_folders(id) on delete cascade,
+  storage_key text not null unique,
+  mime_type text not null,
+  width integer not null check (width between 1 and 1600),
+  height integer not null check (height between 1 and 1600),
+  byte_size integer not null check (byte_size > 0),
+  created_at timestamptz not null default now()
+);
+create index if not exists gallery_images_folder_id_idx on gallery_images (folder_id, created_at);
+alter table gallery_images enable row level security;
+
+create table if not exists product_images (
+  product_id text not null references products(id) on delete cascade,
+  image_id text not null references gallery_images(id) on delete restrict,
+  position integer not null check (position between 1 and 5),
+  primary key (product_id, image_id),
+  unique (product_id, position)
+);
+create index if not exists product_images_image_id_idx on product_images (image_id);
+alter table product_images enable row level security;
+
+-- The storage key mirrors the folder name, so renaming a folder rewrites its
+-- images' keys in the same transaction as the folder update.
+create or replace function sync_gallery_folder_storage_keys() returns trigger
+language plpgsql
+security invoker
+set search_path = public
+as $$
+begin
+  update gallery_images
+  set storage_key = new.name || '/' || id || '.webp'
+  where folder_id = new.id;
+  return new;
+end;
+$$;
+
+create trigger gallery_folders_sync_storage_keys
+after update of name on gallery_folders
+for each row
+when (old.name is distinct from new.name)
+execute function sync_gallery_folder_storage_keys();
+
 -- Who carries an order to the customer (a courier, self pickup…).
 create table if not exists delivery_providers (
   id text primary key default gen_random_uuid()::text,
@@ -814,17 +876,28 @@ begin
 end;
 $$;
 
--- Writes a product and replaces its variant list in one transaction. Variants
--- missing from p_variants are deleted, which the order_items FK rejects while
--- an order still uses them.
-create or replace function save_product(p_product jsonb, p_variants jsonb) returns void
+-- Writes a product and replaces its variant and image lists in one transaction.
+-- Variants missing from p_variants are deleted, which the order_items FK rejects
+-- while an order still uses them.
+create or replace function save_product(p_product jsonb, p_variants jsonb, p_image_ids text[]) returns void
 language plpgsql
 security invoker
 set search_path = public
 as $$
 declare
   v_id text := p_product->>'id';
+  v_images text[] := coalesce(p_image_ids, '{}');
 begin
+  if cardinality(v_images) > 5 then
+    raise exception 'A product can have at most 5 images';
+  end if;
+  if cardinality(v_images) <> (select count(distinct x) from unnest(v_images) x) then
+    raise exception 'A product cannot repeat an image';
+  end if;
+  if exists (select 1 from unnest(v_images) x where x is null) then
+    raise exception 'Image ids cannot be null';
+  end if;
+
   insert into products (id, name, category_id, option_names, weight_kg)
   values (
     v_id,
@@ -851,6 +924,11 @@ begin
     quantity = excluded.quantity,
     price = excluded.price
   where product_variants.product_id = v_id;
+
+  delete from product_images where product_id = v_id;
+  insert into product_images (product_id, image_id, position)
+  select v_id, image_id, position::integer
+  from unnest(v_images) with ordinality as ordered(image_id, position);
 end;
 $$;
 
@@ -859,12 +937,12 @@ revoke execute on function next_order_number() from public, anon, authenticated;
 revoke execute on function add_order_payment(text, jsonb) from public, anon, authenticated;
 revoke execute on function save_order(jsonb, jsonb, jsonb, jsonb) from public, anon, authenticated;
 revoke execute on function split_order_advance(text, jsonb) from public, anon, authenticated;
-revoke execute on function save_product(jsonb, jsonb) from public, anon, authenticated;
+revoke execute on function save_product(jsonb, jsonb, text[]) from public, anon, authenticated;
 revoke execute on function cancel_order(text) from public, anon, authenticated;
 revoke execute on function merge_request(text) from public, anon, authenticated;
 grant execute on function cancel_order(text) to service_role;
 grant execute on function merge_request(text) to service_role;
-grant execute on function save_product(jsonb, jsonb) to service_role;
+grant execute on function save_product(jsonb, jsonb, text[]) to service_role;
 grant execute on function next_order_number() to service_role;
 grant execute on function add_order_payment(text, jsonb) to service_role;
 grant execute on function save_order(jsonb, jsonb, jsonb, jsonb) to service_role;
@@ -1776,12 +1854,67 @@ as $$
           from order_items oi
           join product_variants v on v.id = oi.variant_id
           where v.product_id = p.id
+        ),
+        'cover_image_id', (
+          select pi.image_id
+          from product_images pi
+          where pi.product_id = p.id and pi.position = 1
         )
       ) order by p.name)
       from fp p
       join product_categories c on c.id = p.category_id
     ), '[]'::jsonb)
   )
+$$;
+
+-- Gallery folders with image count and the first image as cover.
+create or replace function gallery_folder_summary() returns jsonb
+language sql stable security invoker
+set search_path = public
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', f.id,
+    'name', f.name,
+    'image_count', (select count(*) from gallery_images i where i.folder_id = f.id),
+    'cover_image_id', (
+      select i.id
+      from gallery_images i
+      where i.folder_id = f.id
+      order by i.created_at, i.id
+      limit 1
+    )
+  ) order by lower(f.name)), '[]'::jsonb)
+  from gallery_folders f
+$$;
+
+-- What deleting a folder would remove, and which products would block it.
+create or replace function gallery_folder_delete_info(p_folder_id text) returns jsonb
+language sql stable security invoker
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'image_count', (select count(*) from gallery_images i where i.folder_id = p_folder_id),
+    'products', coalesce((
+      select jsonb_agg(distinct p.name order by p.name)
+      from product_images pi
+      join gallery_images i on i.id = pi.image_id
+      join products p on p.id = pi.product_id
+      where i.folder_id = p_folder_id
+    ), '[]'::jsonb)
+  )
+$$;
+
+-- The products an image is attached to; non-empty means it can't be deleted.
+create or replace function gallery_image_products(p_image_id text) returns jsonb
+language sql stable security invoker
+set search_path = public
+as $$
+  select coalesce((
+    select jsonb_agg(distinct p.name order by p.name)
+    from product_images pi
+    join products p on p.id = pi.product_id
+    where pi.image_id = p_image_id
+  ), '[]'::jsonb)
 $$;
 
 -- Each product category with how many products it holds.
@@ -1830,6 +1963,9 @@ revoke execute on function payment_method_summary(date, date) from public, anon,
 revoke execute on function product_summary(text) from public, anon, authenticated;
 revoke execute on function product_category_summary() from public, anon, authenticated;
 revoke execute on function variants_in_use(text) from public, anon, authenticated;
+revoke execute on function gallery_folder_summary() from public, anon, authenticated;
+revoke execute on function gallery_folder_delete_info(text) from public, anon, authenticated;
+revoke execute on function gallery_image_products(text) from public, anon, authenticated;
 grant execute on function overview_summary(date, date, date, date, boolean) to service_role;
 grant execute on function list_transactions(date, date, text, text, text, boolean, integer, integer) to service_role;
 grant execute on function list_invoices(date, date, date, text, boolean, integer, integer) to service_role;
@@ -1848,6 +1984,9 @@ grant execute on function payment_method_summary(date, date) to service_role;
 grant execute on function product_summary(text) to service_role;
 grant execute on function product_category_summary() to service_role;
 grant execute on function variants_in_use(text) to service_role;
+grant execute on function gallery_folder_summary() to service_role;
+grant execute on function gallery_folder_delete_info(text) to service_role;
+grant execute on function gallery_image_products(text) to service_role;
 
 create table social_connections (
   id text primary key default 'meta' check (id = 'meta'),

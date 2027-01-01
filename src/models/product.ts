@@ -13,6 +13,7 @@ export interface Product {
   optionNames: string[];
   weightKg: number; // shipping weight of one unit
   variants: ProductVariant[];
+  imageIds: string[]; // ordered, position 1 is the cover, max 5
 }
 
 export interface ProductSubmitValues {
@@ -22,6 +23,7 @@ export interface ProductSubmitValues {
   optionNames: string[];
   weightKg: number;
   variants: ProductVariant[];
+  imageIds: string[];
 }
 
 // A variant as the order editor's picker lists it: product and options as one label, with price and stock.

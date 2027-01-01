@@ -35,6 +35,7 @@ export async function saveProductAction(input: Product): Promise<string | null> 
       weight_kg: product.weightKg,
     },
     p_variants: product.variants.map((v) => ({ id: v.id, options: v.options, quantity: v.quantity, price: v.price })),
+    p_image_ids: product.imageIds,
   });
   if (error?.code === "23505" && error.message.includes("products_name_key")) {
     return `"${product.name}" already exists. Add a variant to that product instead.`;

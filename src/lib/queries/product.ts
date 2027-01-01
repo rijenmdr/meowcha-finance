@@ -14,13 +14,14 @@ interface ProductRow {
   option_names: string[];
   weight_kg: number;
   product_variants: { id: string; options: Record<string, string>; quantity: number; price: number }[] | null;
+  product_images: { image_id: string; position: number }[] | null;
 }
 
-// One product with its variants, for the product editor.
+// One product with its variants and ordered images, for the product editor.
 export async function getProduct(id: string): Promise<Product | null> {
   const { data, error } = await getSupabase()
     .from("products")
-    .select("id, name, category_id, option_names, weight_kg, product_variants (id, options, quantity, price)")
+    .select("id, name, category_id, option_names, weight_kg, product_variants (id, options, quantity, price), product_images (image_id, position)")
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -33,6 +34,7 @@ export async function getProduct(id: string): Promise<Product | null> {
     optionNames: row.option_names,
     weightKg: row.weight_kg,
     variants: (row.product_variants ?? []).map((v) => ({ id: v.id, options: v.options, quantity: v.quantity, price: v.price })),
+    imageIds: [...(row.product_images ?? [])].sort((a, b) => a.position - b.position).map((image) => image.image_id),
   };
 }
 
@@ -93,6 +95,7 @@ interface ProductSummary {
     units: number;
     stock_value: number;
     order_count: number;
+    cover_image_id: string | null;
   }[];
 }
 
@@ -117,6 +120,7 @@ export async function getProductsPage(params: URLSearchParams) {
     stockValue: p.stock_value,
     stockValueDisplay: fmtMoney(p.stock_value),
     orderCount: p.order_count,
+    coverImageId: p.cover_image_id,
   }));
   return {
     rows,

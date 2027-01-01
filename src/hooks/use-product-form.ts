@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { MAX_PRODUCT_IMAGES } from "@/constants/gallery";
 import { DEFAULT_PRODUCT_WEIGHT_KG } from "@/constants/product";
 import { useSubmitProduct } from "@/hooks/mutations/use-product-mutations";
 import { withDateFilter } from "@/lib/helpers/date-filter";
@@ -44,8 +45,43 @@ export function useProductForm(product: Product | null, variantIdsInUse: string[
   const [weightKg, setWeightKg] = useState(product?.weightKg ?? DEFAULT_PRODUCT_WEIGHT_KG);
   const [optionNames, setOptionNames] = useState<string[]>(() => (product ? product.optionNames : ["Color"]));
   const [variants, setVariants] = useState<VariantDraft[]>(() => buildVariantDrafts(product));
+  const [imageIds, setImageIds] = useState<string[]>(() => product?.imageIds ?? []);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const images = {
+    ids: imageIds,
+    add(ids: string[]) {
+      setImageIds((current) => {
+        if (current.length >= MAX_PRODUCT_IMAGES) return current;
+        const next = [...current];
+        for (const id of ids) {
+          if (next.length >= MAX_PRODUCT_IMAGES) break;
+          if (!next.includes(id)) next.push(id);
+        }
+        return next.length === current.length ? current : next;
+      });
+    },
+    remove(id: string) {
+      setImageIds((current) => current.filter((imageId) => imageId !== id));
+    },
+    makeCover(id: string) {
+      setImageIds((current) => {
+        if (current[0] === id || !current.includes(id)) return current;
+        return [id, ...current.filter((imageId) => imageId !== id)];
+      });
+    },
+    move(id: string, offset: -1 | 1) {
+      setImageIds((current) => {
+        const index = current.indexOf(id);
+        const target = index + offset;
+        if (index < 0 || target < 0 || target >= current.length) return current;
+        const next = [...current];
+        [next[index], next[target]] = [next[target], next[index]];
+        return next;
+      });
+    },
+  };
 
   const options = {
     names: optionNames,
@@ -102,6 +138,7 @@ export function useProductForm(product: Product | null, variantIdsInUse: string[
           categoryId: category,
           optionNames: names,
           weightKg,
+          imageIds: images.ids,
           variants: variants.map((variant) => ({
             id: variant.id,
             options: Object.fromEntries(names.map((optionName, i) => [optionName, variant.values[i].trim()])),
@@ -124,8 +161,9 @@ export function useProductForm(product: Product | null, variantIdsInUse: string[
     }
   }
 
-  return { name, setName, category, setCategory, weightKg, setWeightKg, options, variantRows, pending, error, goBack, handleSubmit };
+  return { name, setName, category, setCategory, weightKg, setWeightKg, options, variantRows, images, pending, error, goBack, handleSubmit };
 }
 
 export type ProductOptionsState = ReturnType<typeof useProductForm>["options"];
 export type ProductVariantsState = ReturnType<typeof useProductForm>["variantRows"];
+export type ProductImagesState = ReturnType<typeof useProductForm>["images"];

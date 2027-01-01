@@ -8,6 +8,12 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  experimental: {
+    serverActions: {
+      // Up to 10 compressed images (~400 KB each) per upload batch.
+      bodySizeLimit: "8mb",
+    },
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
